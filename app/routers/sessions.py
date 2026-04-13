@@ -73,6 +73,28 @@ def create_session() -> SessionResponse:
         return _row_to_session(row, conn)
 
 
+# ── GET /sessions/latest ─────────────────────────────────────────────────────
+
+@router.get("/latest", response_model=SessionResponse | None)
+def get_latest_session() -> SessionResponse | None:
+    """Return the most-recently-updated session that has at least one document, or None."""
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT s.*
+            FROM sessions s
+            WHERE EXISTS (
+                SELECT 1 FROM documents d WHERE d.session_id = s.id
+            )
+            ORDER BY s.updated_at DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        if not row:
+            return None
+        return _row_to_session(row, conn)
+
+
 # ── GET /sessions/{session_id} ────────────────────────────────────────────────
 
 @router.get("/{session_id}", response_model=SessionResponse)
