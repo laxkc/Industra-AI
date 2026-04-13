@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.next/
+node_modules/
+storage/
+.DS_Store
+.env
+.python-version

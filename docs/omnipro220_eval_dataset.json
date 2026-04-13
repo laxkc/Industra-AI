@@ -1,0 +1,1184 @@
+{
+  "metadata": {
+    "document": "Vulcan OmniPro 220 Multiprocess Welding System",
+    "item_number": "57812",
+    "source_file": "owner-manual.pdf",
+    "dataset_version": "1.0",
+    "created_by": "Phase 0 Manual Extraction",
+    "total_questions": 100,
+    "modality_breakdown": {
+      "text": 87,
+      "image": 7,
+      "mixed": 6
+    },
+    "section_breakdown": {
+      "safety": 14,
+      "specifications": 8,
+      "controls": 6,
+      "mig_wire_setup": 18,
+      "tig_stick_setup": 14,
+      "welding_tips_diagnosis": 16,
+      "maintenance_troubleshooting": 11
+    },
+    "category_breakdown": {
+      "factual": 65,
+      "procedural": 28,
+      "diagram-based": 7
+    },
+    "pages_covered": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      48
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q001",
+      "question": "What is the product name and item number of this welder?",
+      "answer": "Vulcan OmniPro 220 Multiprocess Welding System, Item 57812.",
+      "section": "Cover / General",
+      "pages": [
+        1
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q002",
+      "question": "What phone number should you call if parts are missing or broken when unpacking?",
+      "answer": "1-800-444-3353",
+      "section": "Cover",
+      "pages": [
+        1
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q003",
+      "question": "What does the DANGER symbol indicate compared to WARNING?",
+      "answer": "DANGER indicates a hazardous situation which, if not avoided, will result in death or serious injury. WARNING indicates a hazardous situation which, if not avoided, could result in death or serious injury.",
+      "section": "Safety",
+      "pages": [
+        2
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q004",
+      "question": "What does the CAUTION symbol indicate?",
+      "answer": "CAUTION indicates a hazardous situation which, if not avoided, could result in minor or moderate injury.",
+      "section": "Safety",
+      "pages": [
+        2
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q005",
+      "question": "List at least four diseases or conditions that may be linked to exposure to welding or plasma cutting exhaust fumes.",
+      "answer": "Early onset of Parkinson's Disease; Heart disease; Ulcers; Damage to the reproductive organs; Inflammation of the small intestine or stomach; Kidney damage; Respiratory diseases such as emphysema, bronchitis, or pneumonia. (Any four of these.)",
+      "section": "Safety \u2013 Fume and Gas Safety",
+      "pages": [
+        3
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q006",
+      "question": "What minimum shade number lens rating is required for welding eye protection?",
+      "answer": "At least a number 10 shade lens rating.",
+      "section": "Safety \u2013 Arc Ray Safety",
+      "pages": [
+        3
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q007",
+      "question": "Should people with pacemakers use this welder? What does the manual say?",
+      "answer": "People with pacemakers should consult their physician(s) before use. Electromagnetic fields in close proximity to heart pacemakers could cause pacemaker interference or pacemaker failure.",
+      "section": "Safety \u2013 Electrical Safety",
+      "pages": [
+        4
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q008",
+      "question": "Is this welder approved for outdoor use?",
+      "answer": "No. The manual states 'Do not use outdoors.'",
+      "section": "Safety \u2013 Electrical Safety",
+      "pages": [
+        4
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q009",
+      "question": "How far should all combustible materials be cleared from the work area before welding?",
+      "answer": "A radius of 35 feet (10 meters) around the work area.",
+      "section": "Safety \u2013 Fire Safety",
+      "pages": [
+        4
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q010",
+      "question": "What type of fire extinguisher should be kept near the work area?",
+      "answer": "An ABC-type fire extinguisher.",
+      "section": "Safety \u2013 Fire Safety",
+      "pages": [
+        4
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q011",
+      "question": "After welding is complete, how long should you examine the area for evidence of fire?",
+      "answer": "You should make a thorough examination after welding, as easily visible smoke or flame may not be present for some time after a fire has started. If designating a fire watch, they should be equipped and watch for at least one half hour after cutting is completed.",
+      "section": "Safety \u2013 Fire Safety",
+      "pages": [
+        4
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q012",
+      "question": "Can you use an extension cord with this welder?",
+      "answer": "No. The manual states 'Do not use an extension cord on this welder.'",
+      "section": "Safety \u2013 Extension Cords",
+      "pages": [
+        6
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q013",
+      "question": "What color is the grounding wire inside the power cord, and what is its purpose?",
+      "answer": "The green wire inside the cord is connected to the grounding system in the Welder. It must be the only wire connected to the Welder's grounding system and must never be attached to an electrically 'live' terminal.",
+      "section": "Safety \u2013 Grounding",
+      "pages": [
+        6
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q014",
+      "question": "What should you do if a gas cylinder is damaged or struck near a welder?",
+      "answer": "Protect gas cylinders from heat, being struck, physical damage, slag, flames, sparks, and arcs. The manual warns that cylinders can explode when damaged.",
+      "section": "Safety \u2013 Cylinder Safety",
+      "pages": [
+        5
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q015",
+      "question": "What is the MIG welding current range when using 120 VAC?",
+      "answer": "30\u2013140 A",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q016",
+      "question": "What is the MIG welding current range when using 240 VAC?",
+      "answer": "30\u2013220 A",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q017",
+      "question": "What is the MIG duty cycle at 200 A on 240 VAC?",
+      "answer": "25% @ 200 A",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q018",
+      "question": "What MIG wire diameters are supported for solid core wire?",
+      "answer": "0.025\", 0.030\", 0.035\"",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q019",
+      "question": "What MIG wire diameters are supported for flux-cored wire?",
+      "answer": "0.030\", 0.035\", 0.045\"",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q020",
+      "question": "What is the maximum wire spool capacity for this welder?",
+      "answer": "Up to 12 lb spool.",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q021",
+      "question": "What is the TIG welding current range on 240 VAC?",
+      "answer": "10 A\u2013175 A",
+      "section": "Specifications \u2013 TIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q022",
+      "question": "What materials can be welded using the Stick process on this machine?",
+      "answer": "Mild Steel, Stainless Steel.",
+      "section": "Specifications \u2013 Stick",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q023",
+      "question": "What is the maximum Open Circuit Voltage (OCV) for all three welding processes?",
+      "answer": "86 VDC for all three processes (MIG, TIG, and Stick).",
+      "section": "Specifications",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q024",
+      "question": "What controls are found on the front panel of the OmniPro 220? List all labeled items.",
+      "answer": "Wire Feed Power Cable, Power Switch, LCD Display, Right Knob, Left Knob, Control Knob (Main Control Knob), Home Button, Back Button, Spool Gun Gas Outlet, MIG Gun / Spool Gun Cable Socket, Negative Socket, Positive Socket, Storage Compartment.",
+      "section": "Controls \u2013 Front Panel",
+      "pages": [
+        8
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q025",
+      "question": "What controls are found in the interior (inside the door) of the welder?",
+      "answer": "Cold Wire Feed Switch, Idler Arm, Wire Feed Mechanism, Wire Spool, Spool Knob, Feed Tensioner, Wire Inlet Liner, Feed Roller Knob, Wire Feed Control Socket, Foot Pedal Socket.",
+      "section": "Controls \u2013 Interior",
+      "pages": [
+        9
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q026",
+      "question": "Where is the Foot Pedal Socket located on this welder?",
+      "answer": "The Foot Pedal Socket is located inside the welder (in the interior, accessible when the door is open).",
+      "section": "Controls \u2013 Interior",
+      "pages": [
+        9
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q027",
+      "question": "What note does the manual give about using an optional Spool Gun and the Spool Gun Gas Outlet?",
+      "answer": "When using an optional Spool Gun (sold separately), connect the Spool Gun gas hose to the Spool Gun Gas Outlet.",
+      "section": "Controls \u2013 Front Panel",
+      "pages": [
+        8
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q028",
+      "question": "How do you navigate to the previous screen on the LCD display?",
+      "answer": "Press the Back Button to return to the previous screen.",
+      "section": "Controls / Settings",
+      "pages": [
+        20
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q029",
+      "question": "How do you navigate to the next screen on the LCD display?",
+      "answer": "Press the Main Control Knob to go to the next screen.",
+      "section": "Controls / Settings",
+      "pages": [
+        20
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q030",
+      "question": "For a 1\u20132 lb wire spool, which direction must the spool unwind when mounted?",
+      "answer": "Clockwise. To prevent wire feed problems, set the Spool so that it will unwind clockwise.",
+      "section": "MIG/Wire \u2013 Wire Spool Installation",
+      "pages": [
+        10
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q031",
+      "question": "What happens if the Wingnut is too loose when securing a wire spool?",
+      "answer": "If the Wire Spool can spin freely, the Wingnut is too loose. This will cause the welding wire to unravel and unspool, which can cause tangling and feeding problems.",
+      "section": "MIG/Wire \u2013 Wire Spool Installation",
+      "pages": [
+        10,
+        11
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q032",
+      "question": "What is the difference between installing a 1\u20132 lb spool versus a 10\u201312 lb spool?",
+      "answer": "For a 10\u201312 lb spool, you must first place the Spool Adapter over the Spool Spindle and against the Spool Brake Pad, then place the new Wire Spool over the Adapter, lining up the pin on the Adapter with the hole in the Spool. You also need to screw the Spool Knob into the Spool Adapter. The 1\u20132 lb spool mounts directly over the Spool Spindle without an adapter.",
+      "section": "MIG/Wire \u2013 Wire Spool Installation",
+      "pages": [
+        10,
+        11
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q033",
+      "question": "How do you check that the Feed Roller is correct for your wire type and size?",
+      "answer": "Unscrew the Feed Roller Knob counterclockwise and remove it to expose the Feed Roller. Flip or replace the Feed Roller as needed and confirm it is the correct Roller for the type of wire being used and that the number showing is the same as the wire diameter on the Spool. For solid core wire use the V-Groove side; for flux-cored wire use the Knurled Groove side.",
+      "section": "MIG/Wire \u2013 Feed Roller Instructions",
+      "pages": [
+        12
+      ],
+      "modality": "mixed",
+      "category": "procedural"
+    },
+    {
+      "id": "Q034",
+      "question": "What are the four feed roller groove configurations shown in the manual diagram?",
+      "answer": "A: 0.030/0.035 groove and 0.025 groove (Solid Core V-Groove); B: 0.045 groove and 0.030/0.035 groove (Flux-Cored Knurled Groove). Two sides: solid core V-Groove (0.025, 0.030/0.035) and flux-cored knurled groove (0.030/0.035, 0.045).",
+      "section": "MIG/Wire \u2013 Feed Roller",
+      "pages": [
+        12
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q035",
+      "question": "What polarity setup is required for Flux-Cored (gasless) welding?",
+      "answer": "DCEN \u2013 Direct Current Electrode Negative. Plug the Ground Clamp Cable into the Positive (+) Socket and the Wire Feed Power Cable into the Negative (\u2013) Socket.",
+      "section": "MIG/Wire \u2013 Polarity Setup",
+      "pages": [
+        13
+      ],
+      "modality": "mixed",
+      "category": "procedural"
+    },
+    {
+      "id": "Q036",
+      "question": "What polarity setup is required for Solid Core (gas shielded / MIG) welding?",
+      "answer": "DCEP \u2013 Direct Current Electrode Positive. Plug the Ground Clamp Cable into the Negative (\u2013) Socket and the Wire Feed Power Cable into the Positive (+) Socket.",
+      "section": "MIG/Wire \u2013 Polarity Setup",
+      "pages": [
+        13,
+        14
+      ],
+      "modality": "mixed",
+      "category": "procedural"
+    },
+    {
+      "id": "Q037",
+      "question": "What CGA adapter is needed when using C100 shielding gas?",
+      "answer": "Connect the enclosed CGA 580/320 adapter to the inlet connection of the Regulator.",
+      "section": "MIG/Wire \u2013 Gas Setup",
+      "pages": [
+        14
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q038",
+      "question": "What is the recommended feed tensioner setting range for solid wire vs. flux-cored wire?",
+      "answer": "The tension should be 3\u20135 for solid wire and 2\u20133 for flux-cored wire. Too much force on flux-cored wire will crush it and may cause feeding issues.",
+      "section": "MIG/Wire \u2013 Wire Threading",
+      "pages": [
+        15
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q039",
+      "question": "Why is it important to keep the gun cable straight when feeding stainless steel wire?",
+      "answer": "Stainless steel wire is less flexible than other welding wire, making it more difficult to feed through the liner and gun. It is especially important to keep the gun cable straight while feeding stainless steel wire.",
+      "section": "MIG/Wire \u2013 Wire Threading",
+      "pages": [
+        15
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q040",
+      "question": "How is wire fed through to the gun tip using the Cold Wire Feed Switch?",
+      "answer": "Point the Gun away from all objects. Press and hold the Cold Wire Feed Switch until the wire feeds through two inches.",
+      "section": "MIG/Wire \u2013 Wire Threading",
+      "pages": [
+        16
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q041",
+      "question": "How do you verify the wire drive tension is set correctly after loading?",
+      "answer": "Press and hold the Trigger to feed the wire against a piece of wood from 2 to 3 inches away. If the wire stops instead of bending, unplug the Welder, slightly tighten the Feed Tensioner clockwise, and try again. If the wire bends from the feed pressure, then the tension is set properly.",
+      "section": "MIG/Wire \u2013 Wire Threading",
+      "pages": [
+        17
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q042",
+      "question": "What wire stickout length should be maintained after installing the contact tip and nozzle?",
+      "answer": "Cut the wire off at 1/2\" from tip (1/2\" stickout).",
+      "section": "MIG/Wire \u2013 Wire Threading",
+      "pages": [
+        17
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q043",
+      "question": "How do you set up a Spool Gun for aluminum welding?",
+      "answer": "1) Plug Ground Clamp Cable into Negative (\u2013) Socket and Wire Feed Power Cable into Positive (+) Socket. 2) Loosen the Knob on the Wire Feed mechanism, insert the Spool Gun Cable Connector through the hole on the Welder front and into the socket on the Wire Feed, then tighten the Knob securely. 3) Insert the Wire Feed Control Cable through the hole on the Welder front and connect to the Wire Feed Control Socket, then tighten the lock ring. 4) Connect Gas Hose on Spool Gun Cable Connector to the Spool Gun Gas Outlet on front of Welder. 5) Refer to the Spool Gun manual for operational information.",
+      "section": "MIG/Wire \u2013 Spool Gun Setup",
+      "pages": [
+        17
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q044",
+      "question": "What types of materials can be welded with MIG (solid wire with shielding gas) versus flux-cored welding?",
+      "answer": "Both MIG and flux-cored can weld mild steel and stainless steel. MIG can also weld thinner workpieces than flux-cored. Aluminum can be welded using an optional Spool Gun with aluminum wire and shielding gas.",
+      "section": "MIG/Wire \u2013 Basic Wire Welding",
+      "pages": [
+        18
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q045",
+      "question": "What is the MIG duty cycle at 100 A on 120 VAC, and what does that mean in practice?",
+      "answer": "40% duty cycle at 100 A on 120 VAC. This means the welder must be allowed to rest for at least 6 minutes after every 4 minutes of continuous welding (within a 10-minute period).",
+      "section": "MIG/Wire \u2013 Duty Cycle",
+      "pages": [
+        19
+      ],
+      "modality": "mixed",
+      "category": "factual"
+    },
+    {
+      "id": "Q046",
+      "question": "What is the maximum continuous-use amperage for MIG welding on 240 VAC?",
+      "answer": "100% Continuous Use at 115 A.",
+      "section": "MIG/Wire \u2013 Duty Cycle",
+      "pages": [
+        19
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q047",
+      "question": "What happens when the welder overheats, and what should you do?",
+      "answer": "When the Welder overheats, it automatically shuts down and a warning screen appears in the LCD Display window. Rest the MIG Gun on an electrically non-conductive, heat-proof surface (such as a concrete slab), well clear of the ground clamp. Allow the Welder to cool with the Power Switch on so that the internal Fan will help cool it. The Welder automatically returns to service after cooling off.",
+      "section": "MIG/Wire \u2013 Duty Cycle",
+      "pages": [
+        19,
+        23
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q048",
+      "question": "What SCFH range should be set for MIG shielding gas flow?",
+      "answer": "Set SCFH between 20\u201330.",
+      "section": "MIG/Wire \u2013 Settings",
+      "pages": [
+        20
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q049",
+      "question": "What does the white mark on the wire feed speed or voltage setting line indicate?",
+      "answer": "The white mark on the line shows the recommended setting for your wire/electrode diameter and workpiece thickness.",
+      "section": "MIG/Wire \u2013 Settings",
+      "pages": [
+        20
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q050",
+      "question": "How many custom weld configurations can be saved in the welder's memory?",
+      "answer": "Up to 5 different configurations.",
+      "section": "MIG/Wire \u2013 Optional Settings",
+      "pages": [
+        21
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q051",
+      "question": "What does the Inductance optional setting control?",
+      "answer": "Inductance adjusts the length of the arc. Increase for a more fluid puddle and flatter bead. Decrease for a colder puddle.",
+      "section": "MIG/Wire \u2013 Optional Settings",
+      "pages": [
+        21
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q052",
+      "question": "What is the MIG push angle, and what is the drag angle?",
+      "answer": "Push angle: For MIG welding using solid wire and shielding gas, the MIG Gun should be tilted so the wire is angled anywhere between straight on and 15\u00b0 away from the direction of travel. Drag angle: For flux-cored wire without shielding gas, the MIG Gun should be tilted so the wire is angled between straight on and 15\u00b0 in the direction of travel.",
+      "section": "MIG/Wire \u2013 Welding Technique",
+      "pages": [
+        22
+      ],
+      "modality": "mixed",
+      "category": "procedural"
+    },
+    {
+      "id": "Q053",
+      "question": "What is CTWD and what is the maximum recommended distance?",
+      "answer": "CTWD stands for Contact Tip to Work Distance. The Contact Tip should remain within 1/2\" of the work surface.",
+      "section": "MIG/Wire \u2013 Welding Technique",
+      "pages": [
+        22
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q054",
+      "question": "What angle should the welding wire be directed for a butt weld versus a fillet weld?",
+      "answer": "90\u00b0 (straight up and down) for butt (end to end) welds, and 45\u00b0 for fillet (T-shaped) welds.",
+      "section": "MIG/Wire \u2013 Welding Technique",
+      "pages": [
+        22
+      ],
+      "modality": "mixed",
+      "category": "procedural"
+    },
+    {
+      "id": "Q055",
+      "question": "What is the difference between a stringer bead and a weave bead?",
+      "answer": "A stringer bead is drawn in a steady straight line for a narrow weld. A weave bead is drawn back and forth across the joint for a wider weld, and takes practice to perform properly.",
+      "section": "MIG/Wire \u2013 Welding Technique",
+      "pages": [
+        22
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q056",
+      "question": "Before welding on a vehicle, what must be done to the vehicle's battery?",
+      "answer": "Disconnect the vehicle battery power from both the positive connection and the ground before welding. This prevents damage to some vehicle electrical systems and electronics due to the high voltage and high frequency bursts common in welding.",
+      "section": "MIG/Wire \u2013 Setting Up the Weld",
+      "pages": [
+        19,
+        29
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q057",
+      "question": "For TIG setup, which socket does the Ground Clamp Cable connect to?",
+      "answer": "The Ground Clamp Cable plugs into the Positive Socket.",
+      "section": "TIG/Stick \u2013 TIG Setup",
+      "pages": [
+        24
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q058",
+      "question": "For TIG setup, which socket does the TIG Torch Cable connect to?",
+      "answer": "The TIG Torch Cable plugs into the Negative Socket.",
+      "section": "TIG/Stick \u2013 TIG Setup",
+      "pages": [
+        24
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q059",
+      "question": "What shielding gas is required for TIG welding on this machine?",
+      "answer": "100% Argon cylinder.",
+      "section": "TIG/Stick \u2013 TIG Connect Shielding Gas",
+      "pages": [
+        25
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q060",
+      "question": "What SCFH range should be set for TIG shielding gas flow?",
+      "answer": "Set SCFH between 10\u201325.",
+      "section": "TIG/Stick \u2013 TIG Welding",
+      "pages": [
+        30
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q061",
+      "question": "How far should the tungsten electrode protrude beyond the ceramic nozzle?",
+      "answer": "1/8\" to 1/4\" beyond the Ceramic Nozzle.",
+      "section": "TIG/Stick \u2013 Assemble TIG Torch",
+      "pages": [
+        26
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q062",
+      "question": "What is the correct grinding direction when sharpening a tungsten electrode?",
+      "answer": "Grinding direction must be parallel to the length of the Electrode.",
+      "section": "TIG/Stick \u2013 Sharpen Tungsten Electrode",
+      "pages": [
+        26
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q063",
+      "question": "What is the ideal shape of the sharpened tungsten electrode tip?",
+      "answer": "A blunt point should be formed. The conical portion of the ideal tip will be 2-1/2 times as long as the Electrode diameter.",
+      "section": "TIG/Stick \u2013 Sharpen Tungsten Electrode",
+      "pages": [
+        26
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q064",
+      "question": "For Stick welding setup, which socket does the Ground Clamp Cable connect to?",
+      "answer": "The Ground Clamp Cable plugs into the Negative Socket.",
+      "section": "TIG/Stick \u2013 Stick Setup",
+      "pages": [
+        27
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q065",
+      "question": "For Stick welding setup, which socket does the Electrode Holder Cable connect to?",
+      "answer": "The Electrode Holder Cable plugs into the Positive Socket.",
+      "section": "TIG/Stick \u2013 Stick Setup",
+      "pages": [
+        27
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q066",
+      "question": "What materials can be welded using DC TIG versus AC TIG?",
+      "answer": "DC TIG welding is used to weld mild steel and stainless steel using a TIG Rod and shielding gas. AC TIG welding is used to weld aluminum using a TIG Rod and shielding gas.",
+      "section": "TIG/Stick \u2013 Basic TIG/Stick Welding",
+      "pages": [
+        28
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q067",
+      "question": "What is the TIG rated duty cycle on 240 VAC at 175 A?",
+      "answer": "30% at 175 A on 240 VAC, with 100% continuous use at 105 A.",
+      "section": "TIG/Stick \u2013 TIG Duty Cycles",
+      "pages": [
+        29
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q068",
+      "question": "What is the Stick rated duty cycle on 120 VAC at 80 A?",
+      "answer": "40% at 80 A on 120 VAC, with 100% continuous use at 60 A.",
+      "section": "TIG/Stick \u2013 Stick Duty Cycles",
+      "pages": [
+        29
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q069",
+      "question": "During TIG welding, what distance should be maintained between the tungsten electrode and the workpiece?",
+      "answer": "Maintain a constant distance between 1 and 1.5 times the diameter of the Electrode.",
+      "section": "TIG/Stick \u2013 TIG Welding",
+      "pages": [
+        31
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q070",
+      "question": "During TIG welding, when should the TIG Rod be removed from the weld puddle, and why?",
+      "answer": "Remove the TIG Rod each time the Electrode is advanced, but do not remove it from the gas shield. This prevents oxidation from contaminating the weld.",
+      "section": "TIG/Stick \u2013 TIG Welding",
+      "pages": [
+        31
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q071",
+      "question": "What are the three methods described for igniting the arc in Stick welding?",
+      "answer": "a) Tap the surface with the Electrode. b) Stroke the surface with the Electrode. c) Strike the surface like a match with the Electrode.",
+      "section": "TIG/Stick \u2013 Stick Welding",
+      "pages": [
+        33
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q072",
+      "question": "After the stick welding arc ignites, what is the correct electrode angle and technique?",
+      "answer": "Lift the Electrode off the workpiece the same distance as the diameter of the bare metal end. Tilt the Electrode back 10 to 20 degrees. Drag the Electrode to the back end of the weld puddle to deposit material as needed.",
+      "section": "TIG/Stick \u2013 Stick Welding",
+      "pages": [
+        33
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q073",
+      "question": "How do you perform a Strike Test to evaluate weld quality?",
+      "answer": "After two scraps have been welded together and the weld has cooled, clamp one scrap in a sturdy vise. Stay clear from underneath while you strike the opposite scrap with a heavy hammer (preferably a dead-blow hammer). A GOOD WELD will deform but not break. A POOR WELD will be brittle and snap at the weld.",
+      "section": "Welding Tips \u2013 Strike Test",
+      "pages": [
+        34
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q074",
+      "question": "What four adjustments can increase weld penetration for thicker workpieces in wire welding?",
+      "answer": "a) Increase weld current. b) Decrease travel speed. c) Use faster wire feed. d) Use shorter CTWD.",
+      "section": "Welding Tips \u2013 Wire Weld Diagnosis",
+      "pages": [
+        35
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q075",
+      "question": "What four adjustments can reduce weld penetration for thinner workpieces in wire welding?",
+      "answer": "e) Decrease weld current. f) Increase travel speed. g) Use slower wire feed. h) Use longer CTWD.",
+      "section": "Welding Tips \u2013 Wire Weld Diagnosis",
+      "pages": [
+        35
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q076",
+      "question": "What does a weld bead look like if the voltage is too low or wire feed is too slow, and how do you correct it?",
+      "answer": "The weld bead will be too narrow/high (underfilled). To correct: Increase Output Voltage or Increase Wire Feed Speed.",
+      "section": "Welding Tips \u2013 Example Wire Weld Diagrams",
+      "pages": [
+        35
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q077",
+      "question": "What causes porosity (small holes) in a wire weld, and what are the fixes?",
+      "answer": "Causes: 1) Incorrect polarity \u2013 check polarity for type of welding. 2) Insufficient shielding gas (MIG only) \u2013 increase gas flow, clean nozzle, maintain proper CTWD. 3) Incorrect shielding gas (MIG only) \u2013 use gas recommended by wire supplier. 4) Dirty workpiece or welding wire \u2013 clean to bare metal. 5) Inconsistent travel speed \u2013 maintain steady travel speed. 6) CTWD too long \u2013 reduce CTWD.",
+      "section": "Welding Tips \u2013 Wire Weld Porosity",
+      "pages": [
+        37
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q078",
+      "question": "What causes excessive spatter in wire welding?",
+      "answer": "1) Dirty workpiece or welding wire. 2) Incorrect polarity. 3) Insufficient shielding gas (MIG only). 4) Wire feeding too fast. 5) CTWD too long.",
+      "section": "Welding Tips \u2013 Wire Weld Excessive Spatter",
+      "pages": [
+        37
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q079",
+      "question": "What causes a crooked or wavy bead in wire welding?",
+      "answer": "1) Inaccurate welding \u2013 use two hands or rest hand on steady surface. 2) Inconsistent travel speed \u2013 maintain steady travel speed. 3) CTWD too long \u2013 reduce CTWD.",
+      "section": "Welding Tips \u2013 Wire Weld Crooked/Wavy Bead",
+      "pages": [
+        37
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q080",
+      "question": "What does proper weld penetration look like in profile view for wire welding?",
+      "answer": "The weld is visible underneath and bulges slightly on top.",
+      "section": "Welding Tips \u2013 Wire Weld Penetration",
+      "pages": [
+        36
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q081",
+      "question": "For stick welding, what two adjustments increase weld penetration for thicker workpieces?",
+      "answer": "a) Increase current. b) Weld more slowly.",
+      "section": "Welding Tips \u2013 Stick Weld Diagnosis",
+      "pages": [
+        38
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q082",
+      "question": "What does a stick weld look like when the arc length is too long, and how do you correct it?",
+      "answer": "The weld bead will be irregular/spattered and poorly formed. To correct: Decrease the arc distance (bring electrode closer to the workpiece).",
+      "section": "Welding Tips \u2013 Example Stick Weld Diagrams",
+      "pages": [
+        38
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q083",
+      "question": "What is slag, and when is it present in welding?",
+      "answer": "Slag is a necessary part of a flux-cored wire weld and stick weld. It shields the weld from impurities. Clean off the slag with a Chipping Hammer and Wire Brush after welding. Gas-shielded MIG welds do not have slag.",
+      "section": "Welding Tips \u2013 Coat of Slag",
+      "pages": [
+        36,
+        40
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q084",
+      "question": "What is the weld not adhering problem, and what are its causes for wire welding?",
+      "answer": "Weld not adhering means gaps are present between the weld and previous bead or between the weld and workpiece. Causes: 1) Incorrect welding technique. 2) Insufficient weld heat. 3) Dirty workpiece. 4) Insufficient weld material. 5) Workpiece gap too narrow.",
+      "section": "Welding Tips \u2013 Weld Not Adhering",
+      "pages": [
+        36
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q085",
+      "question": "What causes bending at the joint after welding?",
+      "answer": "1) Improper clamping \u2013 clamp workpieces securely and make tack welds. 2) Excessive heat \u2013 weld a small portion and allow to cool before proceeding, increase travel speed, reduce wire feed speed.",
+      "section": "Welding Tips \u2013 Bend at Joint",
+      "pages": [
+        36,
+        39
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q086",
+      "question": "How should the MIG Gun Nozzle and Contact Tip be maintained?",
+      "answer": "1) Make sure the entire MIG Gun is cool and Power Cord unplugged. 2) Pull the Nozzle to remove it. 3) Scrub the interior of the Nozzle clean with a wire brush. 4) Examine the end \u2013 it should be flat and even; replace if damaged. 5) Unscrew the Contact Tip counterclockwise and remove. 6) Scrub the outside of the Tip clean with a wire brush; clean inside with a tip cleaner. Check hole is an even circle. 7) Replace if deformed. Reinstall both securely.",
+      "section": "Maintenance \u2013 MIG Gun Nozzle and Contact Tip",
+      "pages": [
+        41
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q087",
+      "question": "What should be done periodically to maintain the internal components of the welder?",
+      "answer": "Periodically, have a qualified technician remove the Rear Panel and use compressed air to blow out all dust from the interior.",
+      "section": "Maintenance",
+      "pages": [
+        41
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q088",
+      "question": "The wire feed motor runs but wire does not feed properly. What are the likely causes and solutions?",
+      "answer": "Causes: 1) Insufficient wire feed pressure \u2013 increase pressure per step 27 on page 17. 2) Incorrect wire feed roller size \u2013 flip roll to correct size. 3) Damaged MIG Gun, cable, or liner assembly \u2013 have a qualified technician inspect. 4) Feed Tensioner is too tight \u2013 loosen so it applies only enough pressure to prevent continued spinning after the Gun Trigger is released.",
+      "section": "Maintenance \u2013 Troubleshooting MIG",
+      "pages": [
+        42
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q089",
+      "question": "What causes a wire bird's nest during operation, and how do you fix it?",
+      "answer": "Causes: 1) Excess wire feed pressure. 2) Incorrect Contact Tip size. 3) MIG Gun Cable Connector not fully inserted into Wire Feed mechanism. 4) Damaged liner. Solutions: 1) Adjust wire feed pressure per step 27. 2) Replace with proper tip for wire used. 3) Insert Gun Cable Connector properly per steps 13 and 14. 4) Have a qualified technician inspect and repair/replace.",
+      "section": "Maintenance \u2013 Troubleshooting MIG",
+      "pages": [
+        42
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q090",
+      "question": "The welder does not function when switched on. What are the possible causes?",
+      "answer": "1) Tripped thermal protection device (overheated) \u2013 wait with Power Switch ON for it to cool. 2) Circuit supplies insufficient input voltage or amperage. 3) Faulty or improperly connected Trigger. 4) Machine is in low- or over-voltage protection \u2013 check input voltage and press Reset Button if needed. 5) Machine is in the incorrect mode \u2013 ensure correct process is selected.",
+      "section": "Maintenance \u2013 Troubleshooting MIG",
+      "pages": [
+        43
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q091",
+      "question": "The LCD Display does not light when the welder is switched on. What should you check?",
+      "answer": "1) Unit is not connected to outlet properly \u2013 verify voltage and connection. 2) Outlet is unpowered \u2013 check circuit breaker/GFCI devices. 3) Plug does not have correct rating. 4) Circuit breaker has tripped \u2013 press Reset Button on back of machine. 5) Input Power Cord is not seated properly \u2013 ensure the twist lock input Power Cord is fully secured.",
+      "section": "Maintenance \u2013 Troubleshooting MIG",
+      "pages": [
+        43
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q092",
+      "question": "Wire feeds but the arc does not ignite. What are the possible causes and solutions?",
+      "answer": "1) Improper ground connection \u2013 ensure Ground Clamp properly contacts clean workpiece. 2) Improperly sized Contact Tip \u2013 verify and replace if needed. 3) Excessively worn Contact Tip \u2013 check and replace if hole is deformed. 4) Dirty Contact Tip \u2013 properly clean the Contact Tip.",
+      "section": "Maintenance \u2013 Troubleshooting MIG",
+      "pages": [
+        43
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q093",
+      "question": "What is the warranty period for this welder and what does it cover?",
+      "answer": "Limited 90 Day Warranty. It covers defects in materials and workmanship for 90 days from the date of purchase. It does not apply to damage from misuse, abuse, negligence, accidents, repairs outside their facilities, criminal activity, improper installation, normal wear and tear, or lack of maintenance.",
+      "section": "Warranty",
+      "pages": [
+        48
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q094",
+      "question": "What is the Run-In WFS optional setting, and what does it control?",
+      "answer": "Run-In WFS adjusts the wire speed before it contacts the workpiece. This setting represents a percentage of the pre-set wire feed speed (WFS).",
+      "section": "MIG/Wire \u2013 Optional Settings",
+      "pages": [
+        21
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q095",
+      "question": "For stick welding optional settings, what do Hot Start and Arc Force control?",
+      "answer": "Hot Start adjusts amperage at the start of the weld. Arc Force adjusts weld penetration and smoothness.",
+      "section": "TIG/Stick \u2013 Stick Optional Settings",
+      "pages": [
+        33
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q096",
+      "question": "What is the wire feed speed range for this welder?",
+      "answer": "50\u2013500 IPM (Inches Per Minute).",
+      "section": "Specifications \u2013 MIG",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q097",
+      "question": "How do you respool the wire after welding is complete?",
+      "answer": "Clip the wire, remove the gas nozzle/contact tip on the MIG gun, release the Idler Arm on the Wire Feed mechanism, and rotate the Wire Spool counterclockwise. Be sure to securely hold the wire as it is being respooled because the end of wire has a tendency to quickly unravel once it clears the wire feeder.",
+      "section": "MIG/Wire \u2013 Post-Welding",
+      "pages": [
+        23
+      ],
+      "modality": "text",
+      "category": "procedural"
+    },
+    {
+      "id": "Q098",
+      "question": "What is the cross-section view difference between adequate, proper, and excess weld penetration in wire welding?",
+      "answer": "Inadequate penetration: weld does not penetrate the joint fully, just on the surface (flat on bottom). Proper penetration: weld is visible underneath and bulges slightly on top. Excess penetration / burn-through: weld droops on top and underneath, or falls through entirely, making a hole.",
+      "section": "Welding Tips \u2013 Wire Weld Penetration",
+      "pages": [
+        36
+      ],
+      "modality": "image",
+      "category": "diagram-based"
+    },
+    {
+      "id": "Q099",
+      "question": "What is the Stick welding current range on 120 VAC?",
+      "answer": "10 A\u201380 A",
+      "section": "Specifications \u2013 Stick",
+      "pages": [
+        7
+      ],
+      "modality": "text",
+      "category": "factual"
+    },
+    {
+      "id": "Q100",
+      "question": "When the Gun Cable Connector is not fully inserted into the Wire Feed mechanism, what problem occurs?",
+      "answer": "If the Connector is not fully inserted, the gas connection will leak, preventing shielding gas from reaching the welding arc.",
+      "section": "MIG/Wire \u2013 Wire Setup",
+      "pages": [
+        13,
+        17
+      ],
+      "modality": "text",
+      "category": "factual"
+    }
+  ]
+}
