@@ -30,6 +30,13 @@ class SessionQueryResponse(BaseModel):
     answer: str
     queried_document_ids: list[str]
     matches: list[QueryMatch]
+    # Phase 9 enrichments (optional — not in older frontend types)
+    pages_cited: list[int] = []
+    sections_cited: list[str] = []
+    has_diagrams: bool = False
+    confidence: str = "low"
+    image_paths: list[str] = []
+    context_truncated: bool = False
 
 
 class SessionQueryHistoryItem(BaseModel):

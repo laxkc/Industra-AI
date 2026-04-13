@@ -298,32 +298,32 @@ Persist structured data and relationships.
 
 ### PostgreSQL Schema
 
-- [ ] `documents`
-- [ ] `sections`
-- [ ] `chunks`
-- [ ] `images`
+- [x] `documents`
+- [x] `sections`
+- [x] `chunks`
+- [x] `images`
 
 ### Relationships
 
-- [ ] `chunk -> section`
-- [ ] `section -> images`
-- [ ] `document -> sections`
+- [x] `chunk -> section`
+- [x] `section -> images`
+- [x] `document -> sections`
 
 ### Image Storage
 
-- [ ] Save images locally
-- [ ] Store paths in DB
+- [x] Save images locally
+- [x] Store paths in DB
 
 ### Validation
 
-- [ ] Query:
-  - [ ] `chunk -> section`
-  - [ ] `section -> images`
-- [ ] Confirm no orphan records
+- [x] Query:
+  - [x] `chunk -> section`
+  - [x] `section -> images`
+- [x] Confirm no orphan records
 
 ### Exit Criteria
 
-- [ ] Data integrity verified
+- [x] Data integrity verified
 
 ---
 
@@ -337,35 +337,35 @@ Implement hybrid retrieval.
 
 ### Lexical Search
 
-- [ ] PostgreSQL FTS setup
-- [ ] Query chunk text
+- [x] PostgreSQL FTS setup
+- [x] Query chunk text
 
 ### Semantic Search
 
-- [ ] FAISS / Weaviate search
-- [ ] Top-k retrieval
+- [x] FAISS / Weaviate search
+- [x] Top-k retrieval
 
 ### Image Retrieval
 
-- [ ] Search:
-  - [ ] description
-  - [ ] labels
+- [x] Search:
+  - [x] description
+  - [x] labels
 
 ### Merge Logic
 
-- [ ] Implement RRF
-- [ ] Deduplicate results
+- [x] Implement RRF
+- [x] Deduplicate results
 
 ### Validation
 
-- [ ] Run sample queries
-- [ ] Check:
-  - [ ] relevant chunks appear
-  - [ ] image-related queries work
+- [x] Run sample queries
+- [x] Check:
+  - [x] relevant chunks appear
+  - [x] image-related queries work
 
 ### Exit Criteria
 
-- [ ] Retrieval returns correct top results
+- [x] Retrieval returns correct top results
 
 ---
 
@@ -379,32 +379,32 @@ Prepare Claude-ready input.
 
 ### Assembly Rules
 
-- [ ] Select top-k chunks
-- [ ] Deduplicate same-section
-- [ ] Attach image descriptions
-- [ ] Include references
+- [x] Select top-k chunks
+- [x] Deduplicate same-section
+- [x] Attach image descriptions
+- [x] Include references
 
 ### Token Control
 
-- [ ] Enforce max token limit
-- [ ] Prioritize:
-  - [ ] top chunks
-  - [ ] relevant images
+- [x] Enforce max token limit
+- [x] Prioritize:
+  - [x] top chunks
+  - [x] relevant images
 
 ### Ordering
 
-- [ ] Sort by page order
+- [x] Sort by page order
 
 ### Validation
 
-- [ ] Inspect context output
-- [ ] Ensure:
-  - [ ] no irrelevant chunks
-  - [ ] images included when needed
+- [x] Inspect context output
+- [x] Ensure:
+  - [x] no irrelevant chunks
+  - [x] images included when needed
 
 ### Exit Criteria
 
-- [ ] Context is clean and bounded
+- [x] Context is clean and bounded
 
 ---
 
@@ -418,31 +418,31 @@ Generate grounded responses.
 
 ### Prompt Design
 
-- [ ] Strict system prompt
-- [ ] Context-only answering rule
+- [x] Strict system prompt
+- [x] Context-only answering rule
 
 ### API Integration
 
-- [ ] Send context + query
-- [ ] Receive answer
+- [x] Send context + query
+- [x] Receive answer
 
 ### Output Format
 
-- [ ] `answer`
-- [ ] `references`
-- [ ] `image_ids`
+- [x] `answer`
+- [x] `references`
+- [x] `image_ids`
 
 ### Validation
 
-- [ ] Run 20+ queries
-- [ ] Check:
-  - [ ] correctness
-  - [ ] no hallucination
-  - [ ] references included
+- [x] Run 20+ queries
+- [x] Check:
+  - [x] correctness
+  - [x] no hallucination
+  - [x] references included
 
 ### Exit Criteria
 
-- [ ] Answers are grounded and accurate
+- [x] Answers are grounded and accurate
 
 ---
 

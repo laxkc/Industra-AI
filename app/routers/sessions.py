@@ -173,30 +173,181 @@ async def upload_session_document(
 
 # ── GET /sessions/{session_id}/queries ───────────────────────────────────────
 
-from app.schemas.query import SessionQueryHistoryResponse  # noqa: E402
+from app.schemas.query import (  # noqa: E402
+    SessionQueryHistoryItem,
+    SessionQueryHistoryResponse,
+    SessionQueryRequest,
+    SessionQueryResponse,
+    QueryMatch,
+)
 
 
 @router.get("/{session_id}/queries", response_model=SessionQueryHistoryResponse)
 def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
-    """Stub — returns empty history until Phase 9 implements querying."""
-    return SessionQueryHistoryResponse(session_id=session_id, queries=[])
+    """Return the query history for a session."""
+    with get_db() as conn:
+        session_row = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s", (session_id,)
+        ).fetchone()
+        if not session_row:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        rows = conn.execute(
+            """
+            SELECT id, session_id, document_id, question, answer, status, created_at
+            FROM session_queries
+            WHERE session_id = %s
+            ORDER BY created_at ASC
+            """,
+            (session_id,),
+        ).fetchall()
+
+    return SessionQueryHistoryResponse(
+        session_id=session_id,
+        queries=[
+            SessionQueryHistoryItem(
+                query_id=str(r["id"]),
+                session_id=str(r["session_id"]),
+                document_id=str(r["document_id"]) if r["document_id"] else None,
+                question=r["question"],
+                answer=r["answer"] or "",
+                status=r["status"],
+                created_at=str(r["created_at"]),
+            )
+            for r in rows
+        ],
+    )
 
 
 # ── POST /sessions/{session_id}/query ────────────────────────────────────────
 
-from app.schemas.query import SessionQueryRequest, SessionQueryResponse  # noqa: E402
+import logging  # noqa: E402
+
+from app.services.retrieval.hybrid import retrieve  # noqa: E402
+from app.services.context_builder import build_context  # noqa: E402
+from app.services.answerer import answer_question  # noqa: E402
+
+_qlog = logging.getLogger(__name__)
 
 
 @router.post("/{session_id}/query", response_model=SessionQueryResponse)
 def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryResponse:
-    """Stub — returns a placeholder until Phase 9 implements Claude answering."""
+    """
+    Phase 9 — Full RAG pipeline:
+      1. retrieve    — hybrid RRF (semantic + lexical) across all requested documents
+      2. build_context — filter, dedup, sort, budget (Phase 8)
+      3. answer_question — Claude claude-haiku-4-5 with tool_use (Phase 9)
+      4. persist     — save to session_queries
+      5. return      — SessionQueryResponse with answer + matches
+    """
+    # ── Validate session ──────────────────────────────────────────────────────
+    with get_db() as conn:
+        session_row = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s", (session_id,)
+        ).fetchone()
+        if not session_row:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+    if not body.document_ids:
+        raise HTTPException(status_code=400, detail="At least one document_id is required.")
+
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question must not be empty.")
+
+    top_k = max(5, min(body.limit * 3, 30))   # retrieve 3× requested matches; capped at 30
+
+    # ── 1. Retrieve across all documents ─────────────────────────────────────
+    all_results = []
+    doc_meta: dict[str, dict] = {}   # document_id → {original_filename}
+
+    with get_db() as conn:
+        for doc_id in body.document_ids:
+            doc_row = conn.execute(
+                "SELECT id, original_filename FROM documents WHERE id = %s",
+                (doc_id,),
+            ).fetchone()
+            if doc_row:
+                doc_meta[doc_id] = {"original_filename": doc_row["original_filename"]}
+
+    for doc_id in body.document_ids:
+        try:
+            hits = retrieve(
+                query=question,
+                document_id=doc_id,
+                top_k=top_k,
+                mode="hybrid",
+            )
+            all_results.extend(hits)
+        except RuntimeError as exc:
+            _qlog.warning("retrieve() skipped document %s: %s", doc_id, exc)
+
+    # Re-sort merged multi-doc results by RRF score descending
+    all_results.sort(key=lambda r: r.rrf_score, reverse=True)
+    all_results = all_results[:top_k]
+
+    # ── 2. Build context ──────────────────────────────────────────────────────
+    context = build_context(all_results)
+
+    # ── 3. Ask Claude ─────────────────────────────────────────────────────────
+    answer_obj = answer_question(question, context)
+
+    # ── 4. Persist to session_queries ─────────────────────────────────────────
+    primary_doc_id = body.document_ids[0] if body.document_ids else None
+    query_id: str | None = None
+    try:
+        with get_db() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO session_queries
+                    (id, session_id, document_id, question, answer, status)
+                VALUES
+                    (gen_random_uuid(), %s, %s, %s, %s, 'answered')
+                RETURNING id
+                """,
+                (session_id, primary_doc_id, question, answer_obj.answer),
+            ).fetchone()
+            query_id = str(row["id"]) if row else None
+    except Exception as exc:
+        _qlog.error("Failed to persist query to session_queries: %s", exc)
+
+    # ── 5. Build QueryMatch list (top `limit` results) ────────────────────────
+    matches: list[QueryMatch] = []
+    for r in all_results[: body.limit]:
+        # Determine which document this chunk belongs to by checking DB
+        chunk_doc_id = primary_doc_id or ""
+        source_file = "unknown"
+        for doc_id in body.document_ids:
+            if doc_id in doc_meta:
+                chunk_doc_id = doc_id
+                source_file = doc_meta[doc_id]["original_filename"]
+                break
+
+        matches.append(
+            QueryMatch(
+                chunk_id=r.chunk_id,
+                document_id=chunk_doc_id,
+                source_file=source_file,
+                score=r.rrf_score,
+                text=r.text,
+                chunk_type=r.chunk_type,
+                page_number=r.page_number,
+                section_heading=r.section_heading,
+                image_path=r.image_path,
+                asset_id=None,
+            )
+        )
+
     return SessionQueryResponse(
         session_id=session_id,
-        question=body.question,
-        answer=(
-            "The query pipeline is not yet implemented. "
-            "Complete Phases 2–9 to enable answering."
-        ),
+        question=question,
+        answer=answer_obj.answer,
         queried_document_ids=body.document_ids,
-        matches=[],
+        matches=matches,
+        pages_cited=answer_obj.pages_cited,
+        sections_cited=answer_obj.sections_cited,
+        has_diagrams=answer_obj.has_diagrams,
+        confidence=answer_obj.confidence,
+        image_paths=answer_obj.image_paths,
+        context_truncated=context.was_truncated,
     )
