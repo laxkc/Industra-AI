@@ -71,43 +71,43 @@ Extract raw text and images per page.
 
 ### File Handling
 
-- [ ] Implement PDF upload endpoint (FastAPI)
-- [ ] Save PDF locally
-- [ ] Generate `document_id`
+- [x] Implement PDF upload endpoint (FastAPI)
+- [x] Save PDF locally
+- [x] Generate `document_id`
 
 ### Text Extraction
 
-- [ ] Integrate `pdfplumber`
-- [ ] Extract text per page
-- [ ] Store `page_text`
+- [x] Integrate `pdfplumber`
+- [x] Extract text per page
+- [x] Store `page_text`
 
 ### Image Extraction
 
-- [ ] Integrate `PyMuPDF`
-- [ ] Extract:
-  - [ ] embedded images
-  - [ ] page screenshots (fallback)
-- [ ] Save images to local storage
+- [x] Integrate `PyMuPDF`
+- [x] Extract:
+  - [x] embedded images
+  - [x] page screenshots (fallback)
+- [x] Save images to local storage
 
 ### Data Output
 
-- [ ] Create page-level structure:
-  - [ ] `page_number`
-  - [ ] `raw_text`
-  - [ ] `image_paths`
+- [x] Create page-level structure:
+  - [x] `page_number`
+  - [x] `raw_text`
+  - [x] `image_paths`
 
 ### Validation
 
-- [ ] Check 10+ pages manually
-- [ ] Confirm:
-  - [ ] text is readable
-  - [ ] no missing pages
-  - [ ] images are correctly saved
+- [x] Check 10+ pages manually
+- [x] Confirm:
+  - [x] text is readable
+  - [x] no missing pages
+  - [x] images are correctly saved
 
 ### Exit Criteria
 
-- [ ] All pages extracted correctly
-- [ ] Images mapped to correct pages
+- [x] All pages extracted correctly
+- [x] Images mapped to correct pages
 
 ---
 
@@ -121,42 +121,42 @@ Convert raw pages into structured format.
 
 ### Claude Integration
 
-- [ ] Create page parsing prompt
-- [ ] Enforce strict JSON output
-- [ ] Send:
-  - [ ] raw text
-  - [ ] page image
+- [x] Create page parsing prompt
+- [x] Enforce strict JSON output
+- [x] Send:
+  - [x] raw text
+  - [x] page image
 
 ### Extraction Fields
 
-- [ ] `section_title`
-- [ ] `is_new_section`
-- [ ] `continues_previous`
-- [ ] `steps` (list)
-- [ ] `figures` (description + labels)
+- [x] `section_title`
+- [x] `is_new_section`
+- [x] `continues_previous`
+- [x] `steps` (list)
+- [x] `figures` (description + labels)
 
 ### Storage
 
-- [ ] Store structured page objects
+- [x] Store structured page objects
 
 ### Validation
 
-- [ ] Inspect 10-15 pages
-- [ ] Verify:
-  - [ ] correct section titles
-  - [ ] steps are complete
-  - [ ] figures detected properly
+- [x] Inspect 10-15 pages
+- [x] Verify:
+  - [x] correct section titles
+  - [x] steps are complete
+  - [x] figures detected properly
 
 ### Edge Cases
 
-- [ ] Mixed content pages (text + diagram)
-- [ ] Pages without headings
-- [ ] Pages with multiple sections
+- [x] Mixed content pages (text + diagram)
+- [x] Pages without headings
+- [x] Pages with multiple sections
 
 ### Exit Criteria
 
-- [ ] Structured output consistent
-- [ ] JSON schema always valid
+- [x] Structured output consistent
+- [x] JSON schema always valid
 
 ---
 
@@ -170,36 +170,36 @@ Merge pages into logical sections.
 
 ### Merge Logic
 
-- [ ] Merge if:
-  - [ ] same section title
-  - [ ] `continues_previous = true`
-  - [ ] step continuity detected
+- [x] Merge if:
+  - [x] same section title
+  - [x] `continues_previous = true`
+  - [x] step continuity detected
 
 ### Edge Handling
 
-- [ ] Section starts mid-page
-- [ ] Duplicate titles
-- [ ] Broken continuation flags
+- [x] Section starts mid-page
+- [x] Duplicate titles
+- [x] Broken continuation flags
 
 ### Output
 
-- [ ] Create section objects:
-  - [ ] `section_id`
-  - [ ] `title`
-  - [ ] `pages`
-  - [ ] merged text
-  - [ ] figure references
+- [x] Create section objects:
+  - [x] `section_id`
+  - [x] `title`
+  - [x] `pages`
+  - [x] merged text
+  - [x] figure references
 
 ### Validation
 
-- [ ] Compare with manual TOC
-- [ ] Confirm:
-  - [ ] no section split incorrectly
-  - [ ] no unrelated merges
+- [x] Compare with manual TOC
+- [x] Confirm:
+  - [x] no section split incorrectly
+  - [x] no unrelated merges
 
 ### Exit Criteria
 
-- [ ] Sections match manual structure
+- [x] Sections match manual structure
 
 ---
 
@@ -213,38 +213,38 @@ Create retrieval-ready chunks.
 
 ### Chunk Rules
 
-- [ ] 300-800 tokens
-- [ ] 50 token overlap
-- [ ] Do NOT split:
-  - [ ] steps
-  - [ ] lists
-  - [ ] diagram explanations
+- [x] 300-800 tokens
+- [x] 50 token overlap
+- [x] Do NOT split:
+  - [x] steps
+  - [x] lists
+  - [x] diagram explanations
 
 ### Implementation
 
-- [ ] Token-aware splitter
-- [ ] Preserve:
-  - [ ] `section_id`
-  - [ ] `page_range`
+- [x] Token-aware splitter
+- [x] Preserve:
+  - [x] `section_id`
+  - [x] `page_range`
 
 ### Metadata
 
-- [ ] Add:
-  - [ ] `chunk_id`
-  - [ ] `token_count`
-  - [ ] `position_index`
+- [x] Add:
+  - [x] `chunk_id`
+  - [x] `token_count`
+  - [x] `position_index`
 
 ### Validation
 
-- [ ] Inspect 20 chunks
-- [ ] Ensure:
-  - [ ] no broken steps
-  - [ ] readable standalone
-  - [ ] logical boundaries
+- [x] Inspect 20 chunks
+- [x] Ensure:
+  - [x] no broken steps
+  - [x] readable standalone
+  - [x] logical boundaries
 
 ### Exit Criteria
 
-- [ ] All chunks valid and consistent
+- [x] All chunks valid and consistent
 
 ---
 
@@ -258,33 +258,33 @@ Generate embeddings for semantic search.
 
 ### Setup
 
-- [ ] Install BGE-M3 model
-- [ ] Load model locally (CPU/GPU)
+- [x] Install BGE-M3 model
+- [x] Load model locally (CPU/GPU)
 
 ### Chunk Embeddings
 
-- [ ] Generate embeddings for all chunks
-- [ ] Store embeddings
+- [x] Generate embeddings for all chunks
+- [x] Store embeddings
 
 ### Query Embedding
 
-- [ ] Implement query embedding function
+- [x] Implement query embedding function
 
 ### Storage
 
-- [ ] Integrate FAISS or Weaviate
-- [ ] Index all vectors
+- [x] Integrate Weaviate
+- [x] Index all vectors
 
 ### Validation
 
-- [ ] Test similarity search manually
-- [ ] Confirm:
-  - [ ] similar chunks retrieved
-  - [ ] embeddings consistent
+- [x] Test similarity search manually
+- [x] Confirm:
+  - [x] similar chunks retrieved
+  - [x] embeddings consistent
 
 ### Exit Criteria
 
-- [ ] Vector search working correctly
+- [x] Vector search working correctly
 
 ---
 
