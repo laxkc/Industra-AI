@@ -446,37 +446,80 @@ Generate grounded responses.
 
 ---
 
-# Phase 10 — Multimodal Output
+# Phase 10 — Rich & Interactive Output
 
 ## Goal
 
-Display images with answers.
+Transform answers into the right format for the job — diagrams for wiring,
+calculators for specs, flowcharts for troubleshooting, configurators for
+multi-input settings. Text is the fallback, not the default.
 
 ## Tasks
 
-### Backend
+### Output Type Classifier
 
-- [ ] Return image paths
+- [ ] `app/services/output_classifier.py`
+- [ ] Keyword-based classification (fast, no API call):
+  - [ ] `diagram` — wiring, polarity, connect, socket, cable
+  - [ ] `flowchart` — troubleshoot, porosity, issue, won't, check
+  - [ ] `calculator` — duty cycle, amps, voltage, current range
+  - [ ] `configurator` — set up, settings for, parameters for
+  - [ ] `card` — specs, compare, list, table
+  - [ ] `text` — fallback for everything else
+- [ ] Claude-assisted fallback for ambiguous questions
+
+### Artifact Generators
+
+- [ ] `app/services/artifact_generator.py`
+- [ ] `generate_diagram()` — Mermaid `graph LR` for connections/wiring
+- [ ] `generate_flowchart()` — Mermaid `flowchart TD` decision tree (max 8 nodes)
+- [ ] `generate_calculator()` — React component string with sliders/inputs
+- [ ] `generate_card()` — structured JSON → spec/comparison table
+- [ ] `generate_configurator()` — React component: process + material + thickness → settings
+- [ ] Graceful fallback: artifact failure never breaks text answer
+
+### Schema Update
+
+- [ ] Add `Artifact` model to `app/schemas/query.py`:
+  - [ ] `artifact_type` (diagram | flowchart | calculator | card | configurator | text)
+  - [ ] `content` (Mermaid string | React JSX string | JSON string)
+  - [ ] `title`
+- [ ] Add `artifact: Artifact | None` to `SessionQueryResponse`
+
+### Pipeline Integration
+
+- [ ] Extend `POST /sessions/{id}/query` in `sessions.py`
+- [ ] Run artifact generation after Phase 9 answer
+- [ ] Non-blocking — failure returns `artifact=None`, text answer still sent
+- [ ] Filter `image_paths`:
+  - [ ] `has_diagrams=True` → include up to 3 most relevant images
+  - [ ] `artifact_type=diagram` → prefer artifact over raw images
+  - [ ] `artifact_type=calculator/configurator` → suppress images
 
 ### Frontend
 
-- [ ] Render images
-- [ ] Attach to answers
-
-### Logic
-
-- [ ] Show images only when relevant
+- [ ] `web/components/artifacts/MermaidArtifact` — renders diagram + flowchart
+- [ ] `web/components/artifacts/ReactArtifact` — sandboxed iframe for calculator + configurator
+- [ ] `web/components/artifacts/CardArtifact` — styled spec/comparison table
+- [ ] `web/components/artifacts/ImageArtifact` — raw image lightbox
+- [ ] `web/components/artifacts/ArtifactRouter` — reads `artifact_type` → mounts correct component
+- [ ] Add `mermaid` to `web/package.json`
 
 ### Validation
 
-- [ ] Test diagram questions
-- [ ] Confirm:
-  - [ ] correct image shown
-  - [ ] matches answer
+- [ ] Wiring question → Mermaid diagram renders correctly
+- [ ] Troubleshooting question → flowchart with decision branches
+- [ ] Duty cycle question → calculator with working slider
+- [ ] Settings question → configurator with correct spec output
+- [ ] Simple fact question → `artifact=None`, clean text
+- [ ] Failed generation → graceful fallback, text answer intact
 
 ### Exit Criteria
 
-- [ ] Multimodal output working
+- [ ] All 5 artifact types generate without errors
+- [ ] Correct type selected for 90%+ of test questions
+- [ ] Frontend renders each artifact type cleanly
+- [ ] Artifact failure never breaks the answer response
 
 ---
 

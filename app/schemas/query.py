@@ -1,6 +1,14 @@
 from pydantic import BaseModel
 
 
+class Artifact(BaseModel):
+    """Phase 10 — Rich interactive artifact attached to an answer."""
+
+    artifact_type: str    # diagram | flowchart | calculator | configurator | card | text
+    content: str          # Mermaid string | React JSX string | JSON string | empty
+    title: str            # display label shown above the artifact in the UI
+
+
 class QueryMatch(BaseModel):
     """Mirrors web/lib/types.ts → QueryMatch."""
 
@@ -30,13 +38,15 @@ class SessionQueryResponse(BaseModel):
     answer: str
     queried_document_ids: list[str]
     matches: list[QueryMatch]
-    # Phase 9 enrichments (optional — not in older frontend types)
+    # Phase 9 enrichments
     pages_cited: list[int] = []
     sections_cited: list[str] = []
     has_diagrams: bool = False
     confidence: str = "low"
     image_paths: list[str] = []
     context_truncated: bool = False
+    # Phase 10 — rich interactive artifact
+    artifact: Artifact | None = None
 
 
 class SessionQueryHistoryItem(BaseModel):

@@ -226,6 +226,9 @@ import logging  # noqa: E402
 from app.services.retrieval.hybrid import retrieve  # noqa: E402
 from app.services.context_builder import build_context  # noqa: E402
 from app.services.answerer import answer_question  # noqa: E402
+from app.services.output_classifier import classify_output_type  # noqa: E402
+from app.services.artifact_generator import generate_artifact  # noqa: E402
+from app.schemas.query import Artifact as ArtifactSchema  # noqa: E402
 
 _qlog = logging.getLogger(__name__)
 
@@ -233,12 +236,14 @@ _qlog = logging.getLogger(__name__)
 @router.post("/{session_id}/query", response_model=SessionQueryResponse)
 def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryResponse:
     """
-    Phase 9 — Full RAG pipeline:
-      1. retrieve    — hybrid RRF (semantic + lexical) across all requested documents
-      2. build_context — filter, dedup, sort, budget (Phase 8)
+    Phase 9 + 10 — Full RAG pipeline:
+      1. retrieve       — hybrid RRF (semantic + lexical) across all requested documents
+      2. build_context  — filter, dedup, sort, budget (Phase 8)
       3. answer_question — Claude claude-haiku-4-5 with tool_use (Phase 9)
-      4. persist     — save to session_queries
-      5. return      — SessionQueryResponse with answer + matches
+      4. classify       — determine best output type (Phase 10)
+      5. generate_artifact — produce diagram/flowchart/calculator/card/configurator (Phase 10)
+      6. persist        — save to session_queries
+      7. return         — SessionQueryResponse with answer + artifact + matches
     """
     # ── Validate session ──────────────────────────────────────────────────────
     with get_db() as conn:
@@ -292,7 +297,38 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
     # ── 3. Ask Claude ─────────────────────────────────────────────────────────
     answer_obj = answer_question(question, context)
 
-    # ── 4. Persist to session_queries ─────────────────────────────────────────
+    # ── 4. Classify output type + generate artifact (Phase 10) ───────────────
+    output_type = classify_output_type(question, answer_obj.answer)
+    _qlog.info("Output classifier → %s for question: %r", output_type, question[:60])
+
+    artifact_obj: ArtifactSchema | None = None
+    if output_type != "text":
+        try:
+            raw_artifact = generate_artifact(output_type, question, context, answer_obj.answer)
+            if raw_artifact.content.strip():
+                artifact_obj = ArtifactSchema(
+                    artifact_type=raw_artifact.artifact_type,
+                    content=raw_artifact.content,
+                    title=raw_artifact.title,
+                )
+        except Exception as exc:
+            _qlog.error("Artifact generation failed (non-blocking): %s", exc)
+
+    # Filter image_paths based on artifact type:
+    #   calculator / configurator → visuals are the artifact, suppress raw images
+    #   diagram artifact exists   → prefer artifact, suppress raw images
+    #   has_diagrams + no artifact → return up to 3 most relevant images
+    final_image_paths: list[str] = []
+    if output_type in ("calculator", "configurator"):
+        final_image_paths = []
+    elif output_type == "diagram" and artifact_obj and artifact_obj.content:
+        final_image_paths = []
+    elif answer_obj.has_diagrams:
+        final_image_paths = answer_obj.image_paths[:3]
+    else:
+        final_image_paths = answer_obj.image_paths
+
+    # ── 5. Persist to session_queries ─────────────────────────────────────────
     primary_doc_id = body.document_ids[0] if body.document_ids else None
     query_id: str | None = None
     try:
@@ -348,6 +384,7 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
         sections_cited=answer_obj.sections_cited,
         has_diagrams=answer_obj.has_diagrams,
         confidence=answer_obj.confidence,
-        image_paths=answer_obj.image_paths,
+        image_paths=final_image_paths,
         context_truncated=context.was_truncated,
+        artifact=artifact_obj,
     )
