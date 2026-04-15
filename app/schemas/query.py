@@ -50,7 +50,7 @@ class SessionQueryResponse(BaseModel):
 
 
 class SessionQueryHistoryItem(BaseModel):
-    """Mirrors web/lib/types.ts → SessionQueryHistoryItem."""
+    """Mirrors web/lib/types.ts → SessionQueryHistoryItem. Full rich context preserved."""
 
     query_id: str
     session_id: str
@@ -59,6 +59,15 @@ class SessionQueryHistoryItem(BaseModel):
     answer: str
     status: str
     created_at: str
+    # Rich fields persisted alongside the answer
+    confidence: str = "low"
+    pages_cited: list[int] = []
+    sections_cited: list[str] = []
+    has_diagrams: bool = False
+    image_paths: list[str] = []
+    context_truncated: bool = False
+    artifact: Artifact | None = None
+    matches: list[QueryMatch] = []
 
 
 class SessionQueryHistoryResponse(BaseModel):

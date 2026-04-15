@@ -73,6 +73,19 @@ def create_session() -> SessionResponse:
         return _row_to_session(row, conn)
 
 
+# ── GET /sessions ────────────────────────────────────────────────────────────
+
+@router.get("", response_model=list[SessionResponse])
+def list_sessions(limit: int = 20) -> list[SessionResponse]:
+    """Return all sessions ordered by most-recently-updated."""
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT %s",
+            (limit,),
+        ).fetchall()
+        return [_row_to_session(row, conn) for row in rows]
+
+
 # ── GET /sessions/latest ─────────────────────────────────────────────────────
 
 @router.get("/latest", response_model=SessionResponse | None)
@@ -216,13 +229,27 @@ def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
 
         rows = conn.execute(
             """
-            SELECT id, session_id, document_id, question, answer, status, created_at
+            SELECT id, session_id, document_id, question, answer, status, created_at,
+                   confidence, pages_cited, sections_cited, has_diagrams,
+                   image_paths, context_truncated, artifact, matches
             FROM session_queries
             WHERE session_id = %s
             ORDER BY created_at ASC
             """,
             (session_id,),
         ).fetchall()
+
+    import json as _json  # noqa: PLC0415
+
+    def _parse_json(val, default):
+        if val is None:
+            return default
+        if isinstance(val, (list, dict)):
+            return val
+        try:
+            return _json.loads(val)
+        except Exception:
+            return default
 
     return SessionQueryHistoryResponse(
         session_id=session_id,
@@ -235,6 +262,14 @@ def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
                 answer=r["answer"] or "",
                 status=r["status"],
                 created_at=str(r["created_at"]),
+                confidence=r["confidence"] or "low",
+                pages_cited=_parse_json(r["pages_cited"], []),
+                sections_cited=_parse_json(r["sections_cited"], []),
+                has_diagrams=bool(r["has_diagrams"]),
+                image_paths=_parse_json(r["image_paths"], []),
+                context_truncated=bool(r["context_truncated"]),
+                artifact=_parse_json(r["artifact"], None),
+                matches=_parse_json(r["matches"], []),
             )
             for r in rows
         ],
@@ -350,29 +385,11 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
     else:
         final_image_paths = answer_obj.image_paths
 
-    # ── 5. Persist to session_queries ─────────────────────────────────────────
-    primary_doc_id = body.document_ids[0] if body.document_ids else None
-    query_id: str | None = None
-    try:
-        with get_db() as conn:
-            row = conn.execute(
-                """
-                INSERT INTO session_queries
-                    (id, session_id, document_id, question, answer, status)
-                VALUES
-                    (gen_random_uuid(), %s, %s, %s, %s, 'answered')
-                RETURNING id
-                """,
-                (session_id, primary_doc_id, question, answer_obj.answer),
-            ).fetchone()
-            query_id = str(row["id"]) if row else None
-    except Exception as exc:
-        _qlog.error("Failed to persist query to session_queries: %s", exc)
-
     # ── 5. Build QueryMatch list (top `limit` results) ────────────────────────
+    primary_doc_id = body.document_ids[0] if body.document_ids else None
+
     matches: list[QueryMatch] = []
     for r in all_results[: body.limit]:
-        # Determine which document this chunk belongs to by checking DB
         chunk_doc_id = primary_doc_id or ""
         source_file = "unknown"
         for doc_id in body.document_ids:
@@ -395,6 +412,40 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
                 asset_id=None,
             )
         )
+
+    # ── 6. Persist full context to session_queries ────────────────────────────
+    import json as _json  # noqa: PLC0415
+
+    artifact_json = artifact_obj.model_dump() if artifact_obj else None
+    matches_json = [m.model_dump() for m in matches]
+
+    try:
+        with get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO session_queries
+                    (id, session_id, document_id, question, answer, status,
+                     confidence, pages_cited, sections_cited, has_diagrams,
+                     image_paths, context_truncated, artifact, matches)
+                VALUES
+                    (gen_random_uuid(), %s, %s, %s, %s, 'answered',
+                     %s, %s::jsonb, %s::jsonb, %s,
+                     %s::jsonb, %s, %s::jsonb, %s::jsonb)
+                """,
+                (
+                    session_id, primary_doc_id, question, answer_obj.answer,
+                    answer_obj.confidence,
+                    _json.dumps(answer_obj.pages_cited),
+                    _json.dumps(answer_obj.sections_cited),
+                    answer_obj.has_diagrams,
+                    _json.dumps(final_image_paths),
+                    context.was_truncated,
+                    _json.dumps(artifact_json),
+                    _json.dumps(matches_json),
+                ),
+            )
+    except Exception as exc:
+        _qlog.error("Failed to persist query to session_queries: %s", exc)
 
     return SessionQueryResponse(
         session_id=session_id,
