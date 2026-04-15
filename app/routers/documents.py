@@ -419,14 +419,27 @@ def search_document(
     document_id: str,
     q: str = Query(..., description="Natural language search query"),
     top_k: int = Query(default=10, ge=1, le=50),
-    chunk_type: str | None = Query(default=None, description="Filter by chunk type: text, steps, figure, table"),
+    mode: str = Query(
+        default="hybrid",
+        description="Retrieval mode: 'hybrid' (RRF), 'semantic' (Weaviate only), 'lexical' (FTS only)",
+    ),
 ) -> list[dict]:
     """
-    Semantic search over a document's chunks using BGE-M3 embeddings.
-    Returns top_k results ranked by cosine similarity.
+    Phase 7 hybrid retrieval — Reciprocal Rank Fusion of:
+      - Semantic search (BGE-M3 embeddings via Weaviate)
+      - Lexical search  (PostgreSQL FTS, ts_rank_cd)
+
+    mode='hybrid'   — RRF merge (default, best results)
+    mode='semantic' — pure cosine similarity only
+    mode='lexical'  — pure full-text search only
     """
-    from app.services.embeddings.embedder import get_model      # noqa: PLC0415
-    from app.services.embeddings.weaviate_store import search   # noqa: PLC0415
+    from app.services.retrieval.hybrid import retrieve, VALID_MODES  # noqa: PLC0415
+
+    if mode not in VALID_MODES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid mode '{mode}'. Valid options: {sorted(VALID_MODES)}",
+        )
 
     with get_db() as conn:
         row = conn.execute(
@@ -441,26 +454,155 @@ def search_document(
                 detail=f"Document status is '{row['status']}'. Run Phase 5 (embed) first.",
             )
 
-    model = get_model()
-    query_vector = model.embed_query(q)
-
-    hits = search(
-        query_vector=query_vector,
-        top_k=top_k,
+    results = retrieve(
+        query=q,
         document_id=document_id,
-        chunk_type=chunk_type,
+        top_k=top_k,
+        mode=mode,
     )
 
     return [
         {
             "rank": i + 1,
-            "score": hit.score,
-            "chunk_id": hit.chunk_id,
-            "chunk_type": hit.chunk_type,
-            "page_number": hit.page_number,
-            "section_heading": hit.section_heading,
-            "text_preview": hit.text[:200] + "…" if len(hit.text) > 200 else hit.text,
-            "has_image": bool(hit.image_path),
+            "rrf_score": r.rrf_score,
+            "chunk_id": r.chunk_id,
+            "chunk_type": r.chunk_type,
+            "page_number": r.page_number,
+            "section_heading": r.section_heading,
+            "text_preview": r.text[:200] + "…" if len(r.text) > 200 else r.text,
+            "has_image": bool(r.image_path),
+            "semantic_rank": r.semantic_rank,
+            "lexical_rank": r.lexical_rank,
         }
-        for i, hit in enumerate(hits)
+        for i, r in enumerate(results)
     ]
+
+
+# ── POST /documents/{document_id}/link-sections ───────────────────────────────
+
+@router.post("/{document_id}/link-sections", status_code=200)
+def link_sections(document_id: str) -> dict:
+    """
+    Phase 6 backfill — resolves section_id FK on chunks and assets
+    using page-range containment. Idempotent (only updates NULL rows).
+    """
+    from app.services.storage_layer import (  # noqa: PLC0415
+        link_chunks_to_sections,
+        link_assets_to_sections,
+        _get_version_id,
+    )
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id, latest_version_id, status FROM documents WHERE id = %s",
+            (document_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+    version_id = _get_version_id(document_id)
+    if not version_id:
+        raise HTTPException(status_code=404, detail="No document version found.")
+
+    chunks_linked = link_chunks_to_sections(document_id, version_id)
+    assets_linked = link_assets_to_sections(document_id, version_id)
+
+    return {
+        "document_id": document_id,
+        "version_id": version_id,
+        "chunks_linked": chunks_linked,
+        "assets_linked": assets_linked,
+    }
+
+
+# ── GET /documents/{document_id}/integrity ────────────────────────────────────
+
+@router.get("/{document_id}/integrity")
+def document_integrity(document_id: str) -> dict:
+    """
+    Phase 6 integrity check — verifies all chunks and assets have a
+    section_id, and all image files exist on disk.
+    Returns 200 + ok=true when clean, 409 when orphans detected.
+    """
+    from app.services.storage_layer import check_integrity, _get_version_id  # noqa: PLC0415
+
+    version_id = _get_version_id(document_id)
+    if not version_id:
+        raise HTTPException(status_code=404, detail="No document version found.")
+
+    report = check_integrity(document_id, version_id)
+
+    if not report.ok:
+        raise HTTPException(status_code=409, detail=report.as_dict())
+
+    return report.as_dict()
+
+
+# ── GET /documents/{document_id}/hierarchy ────────────────────────────────────
+
+@router.get("/{document_id}/hierarchy")
+def document_hierarchy(document_id: str) -> dict:
+    """
+    Phase 6 — return the full nested document tree:
+    document → sections → (chunks + assets).
+    """
+    from app.services.storage_layer import get_document_hierarchy  # noqa: PLC0415
+
+    hierarchy = get_document_hierarchy(document_id)
+    if not hierarchy:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return hierarchy
+
+
+# ── GET /documents/{document_id}/context ─────────────────────────────────────
+
+@router.get("/{document_id}/context")
+def document_context(
+    document_id: str,
+    q: str = Query(..., description="Question to build context for"),
+    top_k: int = Query(default=15, ge=1, le=40),
+    mode: str = Query(default="hybrid"),
+) -> dict:
+    """
+    Phase 8 debug endpoint — runs hybrid retrieval then context building.
+
+    Returns the assembled context string plus metadata so you can inspect
+    exactly what Claude will receive before Phase 9 wires it up.
+    """
+    from app.services.retrieval.hybrid import retrieve, VALID_MODES  # noqa: PLC0415
+    from app.services.context_builder import build_context            # noqa: PLC0415
+
+    if mode not in VALID_MODES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid mode '{mode}'. Valid options: {sorted(VALID_MODES)}",
+        )
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT status FROM documents WHERE id = %s",
+            (document_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+        if row["status"] != "embedded":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Document status is '{row['status']}'. Run Phase 5 (embed) first.",
+            )
+
+    results = retrieve(query=q, document_id=document_id, top_k=top_k, mode=mode)
+    ctx = build_context(results)
+
+    return {
+        "question": q,
+        "retrieval_mode": mode,
+        "chunks_retrieved": len(results),
+        "chunks_in_context": len(ctx.chunks_used),
+        "token_estimate": ctx.token_estimate,
+        "was_truncated": ctx.was_truncated,
+        "pages_referenced": ctx.pages_referenced,
+        "section_headings": ctx.section_headings,
+        "image_count": len(ctx.image_paths),
+        "context": ctx.text,
+    }
