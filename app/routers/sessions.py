@@ -11,7 +11,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 
 def _build_display_name() -> str:
     now = datetime.now(timezone.utc)
-    return f"Session {now.strftime('%b %d, %Y %H:%M')} UTC"
+    return f"Session · {now.strftime('%b %d, %H:%M')}"
 
 
 def _row_to_session(row: dict, conn) -> SessionResponse:
@@ -192,6 +192,19 @@ async def upload_session_document(
             """,
             (document_id, session_id, filename, content_type or "application/pdf", str(saved_path)),
         ).fetchone()
+
+        # Auto-rename session on first upload — strip extension, max 60 chars
+        doc_count = conn.execute(
+            "SELECT COUNT(*) AS n FROM documents WHERE session_id = %s",
+            (session_id,),
+        ).fetchone()["n"]
+        if doc_count == 1:
+            import os as _os
+            base_name = _os.path.splitext(filename)[0][:60]
+            conn.execute(
+                "UPDATE sessions SET display_name = %s, updated_at = now() WHERE id = %s",
+                (base_name, session_id),
+            )
 
     return DocumentResponse(
         document_id=document_id,
