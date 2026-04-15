@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import DOCUMENTS_DIR, ensure_storage_dirs
 from app.database import get_connection
 from app.models.schema import run_migrations
-from app.routers import documents, health, jobs, sessions
+from app.routers import documents, health, jobs, pipeline, sessions
 
 
 @asynccontextmanager
@@ -42,13 +42,14 @@ app.add_middleware(
 # Serves extracted images at /assets/documents/{doc_id}/images/...
 DOCUMENTS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount(
-    "/assets",
+    "/api/assets",
     StaticFiles(directory=str(DOCUMENTS_DIR.parent)),
     name="assets",
 )
 
 # ── Routers ───────────────────────────────────────────────────────────────────
-app.include_router(health.router)
-app.include_router(sessions.router)
-app.include_router(documents.router)
-app.include_router(jobs.router)
+app.include_router(health.router, prefix="/api")
+app.include_router(sessions.router, prefix="/api")
+app.include_router(pipeline.router, prefix="/api")
+app.include_router(documents.router, prefix="/api")
+app.include_router(jobs.router, prefix="/api")

@@ -15,6 +15,8 @@ class SessionResponse(BaseModel):
     document_count: int
     ready_document_count: int
     failed_document_count: int
+    # Included by GET /sessions/{id} so the frontend doesn't need a second call
+    documents: list["DocumentResponse"] = []
 
 
 class SessionDocumentsResponse(BaseModel):
@@ -28,3 +30,4 @@ class SessionDocumentsResponse(BaseModel):
 from app.schemas.document import DocumentResponse  # noqa: E402
 
 SessionDocumentsResponse.model_rebuild()
+SessionResponse.model_rebuild()

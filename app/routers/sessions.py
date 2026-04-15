@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
+from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Body, HTTPException
+from pydantic import BaseModel
 
 from app.database import get_db
 from app.schemas.document import DocumentResponse
@@ -14,21 +16,29 @@ def _build_display_name() -> str:
     return f"Session · {now.strftime('%b %d, %H:%M')}"
 
 
-def _row_to_session(row: dict, conn) -> SessionResponse:
-    """Enrich a sessions row with live document counts."""
+def _row_to_session(row: dict, conn, include_documents: bool = False) -> SessionResponse:
+    """Enrich a sessions row with live document counts (and optionally documents)."""
     sid = str(row["id"])
 
     counts = conn.execute(
         """
         SELECT
             COUNT(*)                                          AS total,
-            COUNT(*) FILTER (WHERE status = 'ready')         AS ready,
+            COUNT(*) FILTER (WHERE status = 'embedded')      AS ready,
             COUNT(*) FILTER (WHERE status = 'failed')        AS failed
         FROM documents
         WHERE session_id = %s
         """,
         (sid,),
     ).fetchone()
+
+    documents = []
+    if include_documents:
+        doc_rows = conn.execute(
+            "SELECT * FROM documents WHERE session_id = %s ORDER BY created_at ASC",
+            (sid,),
+        ).fetchall()
+        documents = [_row_to_document(r) for r in doc_rows]
 
     return SessionResponse(
         session_id=sid,
@@ -40,6 +50,7 @@ def _row_to_session(row: dict, conn) -> SessionResponse:
         document_count=counts["total"],
         ready_document_count=counts["ready"],
         failed_document_count=counts["failed"],
+        documents=documents,
     )
 
 
@@ -59,8 +70,15 @@ def _row_to_document(row: dict) -> DocumentResponse:
 
 # ── POST /sessions ────────────────────────────────────────────────────────────
 
+class CreateSessionBody(BaseModel):
+    display_name: Optional[str] = None
+
+
 @router.post("", response_model=SessionResponse, status_code=201)
-def create_session() -> SessionResponse:
+def create_session(
+    body: CreateSessionBody = Body(default_factory=CreateSessionBody),
+) -> SessionResponse:
+    name = (body.display_name or "").strip() or _build_display_name()
     with get_db() as conn:
         row = conn.execute(
             """
@@ -68,7 +86,7 @@ def create_session() -> SessionResponse:
             VALUES (gen_random_uuid(), %s, 'active')
             RETURNING *
             """,
-            (_build_display_name(),),
+            (name,),
         ).fetchone()
         return _row_to_session(row, conn)
 
@@ -119,7 +137,28 @@ def get_session(session_id: str) -> SessionResponse:
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Session not found")
-        return _row_to_session(row, conn)
+        return _row_to_session(row, conn, include_documents=True)
+
+
+# ── DELETE /sessions/{session_id} ────────────────────────────────────────────
+
+@router.delete("/{session_id}", status_code=204)
+def delete_session(session_id: str) -> None:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s", (session_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        # Explicit cascade: jobs → documents → session_queries → session
+        conn.execute(
+            "DELETE FROM jobs WHERE document_id IN (SELECT id FROM documents WHERE session_id = %s)",
+            (session_id,),
+        )
+        conn.execute("DELETE FROM documents WHERE session_id = %s", (session_id,))
+        conn.execute("DELETE FROM session_queries WHERE session_id = %s", (session_id,))
+        conn.execute("DELETE FROM sessions WHERE id = %s", (session_id,))
 
 
 # ── GET /sessions/{session_id}/documents ─────────────────────────────────────

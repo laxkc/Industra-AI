@@ -1,0 +1,247 @@
+"""
+Pipeline orchestrator — streams all 5 processing phases as SSE.
+
+GET /api/sessions/{session_id}/documents/{document_id}/process-stream
+
+Event schema (sent to client):
+  event: phase_start      data: {"phase":"process","phase_index":0,"total_phases":5}
+  event: phase_progress   data: {"phase":"process","status":"running","progress":40}
+  event: phase_done       data: {"phase":"process","document_id":"...","status":"ready"}
+  event: pipeline_done    data: {"document_id":"...","final_status":"embedded"}
+  event: pipeline_error   data: {"phase":"process","error":"..."}
+"""
+
+import asyncio
+import json
+import logging
+import time
+from typing import AsyncGenerator
+
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+
+from app.database import get_db
+
+logger = logging.getLogger("app.pipeline")
+router = APIRouter()
+
+PHASES: list[str] = ["process", "structure", "reconstruct", "chunk", "embed"]
+
+_JOB_TYPES = {
+    "process":     "ingestion",
+    "structure":   "structuring",
+    "reconstruct": "reconstruction",
+    "chunk":       "chunking",
+    "embed":       "embedding",
+}
+_QUEUED_MESSAGES = {
+    "process":     "Queued for processing",
+    "structure":   "Queued for structuring",
+    "reconstruct": "Queued for reconstruction",
+    "chunk":       "Queued for chunking",
+    "embed":       "Queued for embedding",
+}
+_INTERIM_STATUS = {
+    "process":     "parsing",
+    "structure":   "structuring",
+    "reconstruct": "reconstructing",
+    "chunk":       "chunking",
+    "embed":       "embedding",
+}
+_DONE_STATUS = {
+    "process":     "ready",
+    "structure":   "structured",
+    "reconstruct": "reconstructed",
+    "chunk":       "chunked",
+    "embed":       "embedded",
+}
+
+PIPELINE_TIMEOUT = 300  # seconds per phase
+
+
+def _sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+# ── Phase helpers (run in thread pool) ────────────────────────────────────────
+
+def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None]:
+    """
+    Insert a job row, update document status, return (job_id, storage_path).
+    Runs in a thread via asyncio.to_thread.
+    """
+    with get_db() as conn:
+        doc_row = conn.execute(
+            "SELECT * FROM documents WHERE id = %s",
+            (document_id,),
+        ).fetchone()
+        if not doc_row:
+            raise RuntimeError(f"Document '{document_id}' not found.")
+
+        job_row = conn.execute(
+            """
+            INSERT INTO jobs (id, document_id, job_type, status, progress, message)
+            VALUES (gen_random_uuid(), %s, %s, 'queued', 0, %s)
+            RETURNING *
+            """,
+            (document_id, _JOB_TYPES[phase], _QUEUED_MESSAGES[phase]),
+        ).fetchone()
+
+        conn.execute(
+            "UPDATE documents SET status = %s, updated_at = NOW() WHERE id = %s",
+            (_INTERIM_STATUS[phase], document_id),
+        )
+
+    return str(job_row["id"]), doc_row.get("storage_path")
+
+
+def _execute_phase(phase: str, job_id: str, document_id: str, file_path: str | None) -> None:
+    """Run the synchronous job-runner for the given phase. Runs in thread pool."""
+    from app.services.job_runner import (  # noqa: PLC0415
+        run_ingestion_job,
+        run_structuring_job,
+        run_reconstruction_job,
+        run_chunking_job,
+        run_embedding_job,
+    )
+    dispatch = {
+        "process":     lambda: run_ingestion_job(job_id, document_id, file_path),
+        "structure":   lambda: run_structuring_job(job_id, document_id),
+        "reconstruct": lambda: run_reconstruction_job(job_id, document_id),
+        "chunk":       lambda: run_chunking_job(job_id, document_id),
+        "embed":       lambda: run_embedding_job(job_id, document_id),
+    }
+    dispatch[phase]()
+
+
+def _poll_job(job_id: str) -> dict:
+    """Fetch current job row from DB. Runs in thread pool."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT status, progress, error FROM jobs WHERE id = %s",
+            (job_id,),
+        ).fetchone()
+    if not row:
+        raise RuntimeError(f"Job '{job_id}' disappeared from DB.")
+    return dict(row)
+
+
+# ── Async phase runner ────────────────────────────────────────────────────────
+
+async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[str, None]:
+    yield _sse("phase_start", {
+        "phase": phase,
+        "phase_index": idx,
+        "total_phases": len(PHASES),
+    })
+
+    # Create job record (quick DB write, done in thread to avoid blocking loop)
+    job_id, file_path = await asyncio.to_thread(_trigger_phase, phase, document_id)
+
+    # Launch synchronous job runner in the default thread-pool executor
+    loop = asyncio.get_running_loop()
+    job_task = loop.run_in_executor(None, _execute_phase, phase, job_id, document_id, file_path)
+
+    deadline = time.monotonic() + PIPELINE_TIMEOUT
+    last_progress = -1
+
+    while time.monotonic() < deadline:
+        job = await asyncio.to_thread(_poll_job, job_id)
+        progress = job["progress"]
+        status = job["status"]
+
+        if progress != last_progress:
+            last_progress = progress
+            yield _sse("phase_progress", {
+                "phase": phase,
+                "status": status,
+                "progress": progress,
+            })
+
+        if status == "completed":
+            yield _sse("phase_done", {
+                "phase": phase,
+                "document_id": document_id,
+                "status": _DONE_STATUS[phase],
+            })
+            return
+
+        if status == "failed":
+            raise RuntimeError(job.get("error") or f"Phase '{phase}' failed.")
+
+        # Check if thread finished without updating status (shouldn't happen, but safe)
+        if job_task.done():
+            exc = job_task.exception()
+            if exc:
+                raise exc
+            # Do one final poll before declaring done
+            job = await asyncio.to_thread(_poll_job, job_id)
+            if job["status"] == "completed":
+                yield _sse("phase_done", {
+                    "phase": phase,
+                    "document_id": document_id,
+                    "status": _DONE_STATUS[phase],
+                })
+                return
+            raise RuntimeError(
+                job.get("error") or f"Phase '{phase}' exited without completing."
+            )
+
+        await asyncio.sleep(0.5)
+
+    raise RuntimeError(f"Phase '{phase}' timed out after {PIPELINE_TIMEOUT}s.")
+
+
+# ── Route ─────────────────────────────────────────────────────────────────────
+
+@router.get("/sessions/{session_id}/documents/{document_id}/process-stream")
+async def process_stream(
+    session_id: str,
+    document_id: str,
+    request: Request,
+) -> StreamingResponse:
+    """
+    Stream the full 5-phase processing pipeline as SSE.
+    Client disconnect cancels the stream (background job continues to completion).
+    """
+    start_time = time.monotonic()
+    current_phase = "init"
+
+    async def generate() -> AsyncGenerator[str, None]:
+        nonlocal current_phase
+        try:
+            for idx, phase in enumerate(PHASES):
+                current_phase = phase
+                if await request.is_disconnected():
+                    logger.info("Client disconnected before phase %s for doc %s", phase, document_id)
+                    return
+
+                async for chunk in _run_phase(phase, idx, document_id):
+                    yield chunk
+
+            elapsed_ms = round((time.monotonic() - start_time) * 1000)
+            logger.info(
+                "pipeline_complete document_id=%s duration_ms=%d", document_id, elapsed_ms
+            )
+            yield _sse("pipeline_done", {
+                "document_id": document_id,
+                "final_status": "embedded",
+            })
+
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception(
+                "Pipeline error for document %s at phase %s: %s",
+                document_id, current_phase, exc,
+            )
+            yield _sse("pipeline_error", {"phase": current_phase, "error": str(exc)})
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
