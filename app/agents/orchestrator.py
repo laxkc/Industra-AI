@@ -34,7 +34,7 @@ from app.agents import planner as _planner
 from app.agents import responder as _responder
 from app.agents import retrieval_agent as _retrieval
 from app.agents import verifier_agent as _verifier
-from app.agents import _budget, _cache, _circuit_breaker
+from app.agents import _budget, _cache, _circuit_breaker, _reproducibility
 from app.schemas.agent import (
     Citation,
     Evidence,
@@ -62,6 +62,10 @@ class TurnResult:
     events: list[FinalEvent] = field(default_factory=list)
     duration_ms: int = 0
     budget: dict | None = None
+    # Reproducibility snapshot — prompt + data versions in use at turn time.
+    # Persisted to session_queries.prompt_versions_json / data_versions_json
+    # so a past turn can be replayed against the exact inputs that produced it.
+    reproducibility: dict | None = None
 
     @property
     def emitted_clarification(self) -> bool:
@@ -252,7 +256,8 @@ def run_turn(
         _emit(events, EventType.DONE, {"budget": report.to_dict()})
         return TurnResult(plan=plan, evidence=Evidence(), response=None,
                           events=events, duration_ms=_now_ms() - t0,
-                          budget=report.to_dict())
+                          budget=report.to_dict(),
+                          reproducibility=_reproducibility.snapshot())
 
     # ── 2. Retrieve ─────────────────────────────────────────────────────────
     for tc in plan.tool_calls:
@@ -273,7 +278,8 @@ def run_turn(
         _emit(events, EventType.DONE, {"budget": report.to_dict()})
         return TurnResult(plan=plan, evidence=evidence, response=None,
                           events=events, duration_ms=_now_ms() - t0,
-                          budget=report.to_dict())
+                          budget=report.to_dict(),
+                          reproducibility=_reproducibility.snapshot())
 
     # ── 3. Respond + 4. Verify (loop once on REDO) ──────────────────────────
     verdict: Verification | None = None
@@ -315,7 +321,8 @@ def run_turn(
             return TurnResult(plan=plan, evidence=evidence, response=None,
                               verification=verdict,
                               events=events, duration_ms=_now_ms() - t0,
-                              budget=report.to_dict())
+                              budget=report.to_dict(),
+                              reproducibility=_reproducibility.snapshot())
 
         # REDO — retry responder with a hint, bump attempt counter.
         if verdict.action == VerdictAction.REDO and redo_attempt < max_redos:
@@ -353,6 +360,7 @@ def run_turn(
         events=events,
         duration_ms=_now_ms() - t0,
         budget=report.to_dict(),
+        reproducibility=_reproducibility.snapshot(),
     )
 
 

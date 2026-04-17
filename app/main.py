@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import DOCUMENTS_DIR, ensure_storage_dirs
 from app.database import get_connection
 from app.models.schema import run_migrations
-from app.routers import documents, health, jobs, pipeline, sessions
+from app.routers import documents, failure_reports, health, jobs, pipeline, sessions
 
 
 @asynccontextmanager
@@ -53,3 +53,4 @@ app.include_router(sessions.router, prefix="/api")
 app.include_router(pipeline.router, prefix="/api")
 app.include_router(documents.router, prefix="/api")
 app.include_router(jobs.router, prefix="/api")
+app.include_router(failure_reports.router, prefix="/api")

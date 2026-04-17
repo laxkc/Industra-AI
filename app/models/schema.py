@@ -130,6 +130,57 @@ ALTER TABLE session_queries
     ADD COLUMN IF NOT EXISTS matches JSONB NOT NULL DEFAULT '[]';
 """
 
+# ── Phase 5: agent-orchestrator persistence columns (reproducibility) ────────
+
+ADD_PLAN_JSON_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS plan_json JSONB DEFAULT NULL;
+"""
+
+ADD_VERDICT_JSON_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS verdict_json JSONB DEFAULT NULL;
+"""
+
+ADD_PROMPT_VERSIONS_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS prompt_versions_json JSONB DEFAULT NULL;
+"""
+
+ADD_DATA_VERSIONS_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS data_versions_json JSONB DEFAULT NULL;
+"""
+
+ADD_AGENT_SOURCE_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS agent_source TEXT DEFAULT NULL;
+"""
+
+# ── Phase 5: failure_reports table (for 👎 feedback flow) ───────────────────
+
+CREATE_FAILURE_REPORTS_TABLE = """
+CREATE TABLE IF NOT EXISTS failure_reports (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id     UUID NOT NULL,
+    query_id       UUID,
+    question       TEXT NOT NULL,
+    answer         TEXT NOT NULL,
+    user_comment   TEXT,
+    suggested_page INTEGER,
+    reason_code    TEXT,
+    status         TEXT NOT NULL DEFAULT 'open',
+    triage_notes   TEXT,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+"""
+
+CREATE_FAILURE_REPORTS_STATUS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_failure_reports_status_created
+    ON failure_reports (status, created_at DESC);
+"""
+
 ALTER_STATEMENTS = [
     ADD_SECTION_ID_TO_CHUNKS,
     ADD_SECTION_ID_TO_ASSETS,
@@ -143,7 +194,17 @@ ALTER_STATEMENTS = [
     ADD_CONTEXT_TRUNCATED_TO_QUERIES,
     ADD_ARTIFACT_TO_QUERIES,
     ADD_MATCHES_TO_QUERIES,
+    # Phase 5 reproducibility + persistence
+    ADD_PLAN_JSON_TO_QUERIES,
+    ADD_VERDICT_JSON_TO_QUERIES,
+    ADD_PROMPT_VERSIONS_TO_QUERIES,
+    ADD_DATA_VERSIONS_TO_QUERIES,
+    ADD_AGENT_SOURCE_TO_QUERIES,
 ]
+
+# New tables added in Phase 5.
+ALL_TABLES.append(CREATE_FAILURE_REPORTS_TABLE)
+ALTER_STATEMENTS.append(CREATE_FAILURE_REPORTS_STATUS_INDEX)
 
 
 def run_migrations(conn) -> None:

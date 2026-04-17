@@ -757,3 +757,143 @@ async def stream_query_session(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ── POST /sessions/{id}/query_stream — Phase 5 orchestrator SSE ─────────────
+#
+# New streaming endpoint that runs the Phase-3/4 agent orchestrator end to
+# end and emits every FinalEvent as an SSE message.  The browser can render
+# the thinking trail, redo/block/clarification events, and the final
+# response without waiting for the whole turn to finish.
+#
+# Persistence (§10.6 of the refactor plan): on DONE the full plan /
+# verdict / prompt_versions / data_versions snapshots are written to
+# session_queries for reproducibility.
+
+
+@router.post("/{session_id}/query_stream")
+async def orchestrator_stream_query(
+    session_id: str,
+    body: SessionQueryRequest,
+) -> _StreamingResponse:
+    """
+    Stream the orchestrator's FinalEvents (§2.2 + §8.1) to the browser as SSE.
+
+    Event format::
+
+        data: {"type": "plan", "payload": {...}}
+        data: {"type": "tool_start", "payload": {...}}
+        data: {"type": "verdict", "payload": {...}}
+        data: {"type": "done", "payload": {...}}
+
+    Clients consume this via the ``use-query-stream-v2`` hook; the legacy
+    hook continues to consume the original ``/query/stream`` endpoint.
+    """
+    import json as _json_s  # noqa: PLC0415
+
+    # ── Validate session + document ───────────────────────────────────────────
+    with get_db() as conn:
+        session_row = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s", (session_id,)
+        ).fetchone()
+        if not session_row:
+            raise HTTPException(status_code=404, detail="Session not found")
+    if not body.document_ids:
+        raise HTTPException(status_code=400, detail="At least one document_id is required.")
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question must not be empty.")
+
+    primary_doc_id = body.document_ids[0]
+
+    async def event_stream():
+        # Run the orchestrator in a thread so the synchronous LLM / retrieval
+        # calls don't block the event loop.  The orchestrator produces all
+        # events at once today; Phase 6 will restructure it to yield
+        # incrementally.
+        try:
+            from app.agents import orchestrator as _orch
+            result = await _asyncio.to_thread(
+                _orch.run_turn,
+                question,
+                document_id=primary_doc_id,
+                session_id=session_id,
+            )
+        except Exception as exc:
+            _qlog.exception("Orchestrator raised inside SSE stream: %s", exc)
+            yield (
+                f"data: {_json_s.dumps({'type': 'error', 'payload': {'message': str(exc)}})}\n\n"
+            )
+            yield f"data: {_json_s.dumps({'type': 'done', 'payload': {}})}\n\n"
+            return
+
+        # Emit each FinalEvent in order.
+        for ev in result.events:
+            yield f"data: {_json_s.dumps(ev.to_dict(), default=str)}\n\n"
+            # Yield control briefly so the client can render between events.
+            await _asyncio.sleep(0)
+
+        # ── Persistence: stash the full snapshot on session_queries ──────────
+        try:
+            plan_json    = _json_s.dumps(result.plan.to_dict(), default=str)
+            verdict_json = _json_s.dumps(
+                result.verification.to_dict() if result.verification is not None else None,
+                default=str,
+            )
+            repro = result.reproducibility or {}
+            prompt_versions_json = _json_s.dumps(repro.get("prompts") or {}, default=str)
+            data_versions_json   = _json_s.dumps(repro.get("data") or {}, default=str)
+            answer_text = result.response.answer_text if result.response else ""
+            confidence  = result.response.confidence_band if result.response else "low"
+            pages_cited = sorted({c.page for c in (result.response.citations if result.response else [])})
+            sections_cited = sorted({
+                c.section for c in (result.response.citations if result.response else [])
+                if c.section
+            })
+            artifact_payload = None
+            if result.response and result.response.artifact_payload is not None:
+                artifact_payload = {
+                    "artifact_type": result.plan.output_type.value,
+                    "content":       _json_s.dumps(result.response.artifact_payload, default=str),
+                    "title":         f"{result.plan.intent.value.title()} — {result.plan.output_type.value}",
+                }
+
+            with get_db() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO session_queries
+                        (id, session_id, document_id, question, answer, status,
+                         confidence, pages_cited, sections_cited, has_diagrams,
+                         image_paths, context_truncated, artifact, matches,
+                         plan_json, verdict_json, prompt_versions_json, data_versions_json,
+                         agent_source)
+                    VALUES
+                        (gen_random_uuid(), %s, %s, %s, %s, 'answered',
+                         %s, %s::jsonb, %s::jsonb, %s,
+                         %s::jsonb, %s, %s::jsonb, %s::jsonb,
+                         %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb,
+                         %s)
+                    """,
+                    (
+                        session_id, primary_doc_id, question, answer_text,
+                        confidence,
+                        _json_s.dumps(pages_cited),
+                        _json_s.dumps(sections_cited),
+                        False,                                  # has_diagrams handled by artifact path
+                        _json_s.dumps([]),
+                        bool(result.evidence.was_truncated),
+                        _json_s.dumps(artifact_payload),
+                        _json_s.dumps([]),
+                        plan_json, verdict_json,
+                        prompt_versions_json, data_versions_json,
+                        "orchestrator",
+                    ),
+                )
+        except Exception as exc:
+            _qlog.error("Failed to persist orchestrator query: %s", exc)
+
+    return _StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
