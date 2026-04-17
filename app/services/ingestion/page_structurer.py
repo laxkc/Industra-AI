@@ -8,7 +8,7 @@ Image strategy (multi-image):
   Image 0 — full-page screenshot  → spatial context, layout, text flow
   Image 1+ — large embedded crops → high-res detail, labels, specs
 
-Output schema per page:
+Output schema per page (v2 — adds tables[], table_rows[], warnings[]):
 {
     "page_number":        int,
     "section_title":      str | null,
@@ -16,8 +16,37 @@ Output schema per page:
     "continues_previous": bool,
     "steps":              list[str],
     "figures":            list[{"figure_id": str, "description": str, "labels": list[str]}],
+
+    # Legacy (v1) — still emitted for back-compat with pre-v2 pages.
     "has_table":          bool,
     "table_description":  str | null,
+
+    # v2 structured table output.
+    # - ``table_rows`` is the atomic retrieval unit for troubleshooting matrices
+    #   (one row = one chunk). The chunker emits one ``table_troubleshooting``
+    #   chunk per element.
+    # - ``tables`` covers specs / settings tables (one chunk per whole table).
+    #   Entries with ``table_type == "troubleshooting"`` are ignored by the
+    #   chunker because those rows already come through ``table_rows``.
+    "table_rows":         list[{
+        "table_id":  str,
+        "problem":   str,
+        "causes":    list[str],
+        "solutions": list[str]
+    }],
+    "tables":             list[{
+        "table_id":   str,
+        "table_type": "specs" | "settings" | "troubleshooting" | "other",
+        "caption":    str | null,
+        "headers":    list[str],
+        "rows":       list[dict[str, str]],
+        "notes":      str | null
+    }],
+    "warnings":           list[{
+        "text":     str,   # verbatim — never paraphrased
+        "severity": "note" | "caution" | "warning" | "danger"
+    }],
+
     "page_type":          str,   # one of PAGE_TYPES
     "parse_failed":       bool,
     "model":              str
@@ -28,11 +57,20 @@ import base64
 import json
 import time
 from pathlib import Path
-from dataclasses import dataclass, field
 
 import anthropic
 
 from app.config import ANTHROPIC_API_KEY
+from app.services.ingestion.page_structurer_schema import (  # re-exported for callers
+    PAGE_TYPES,
+    FigureData,
+    StructuredPage,
+    TableData,
+    TableRowData,
+    WarningData,
+    failed_page as _failed_page_from_schema,
+    validate_and_fill as _validate_and_fill_from_schema,
+)
 
 # ── Module-level client singleton ─────────────────────────────────────────────
 # Re-using one Anthropic instance across all pages avoids creating a new HTTP
@@ -54,11 +92,10 @@ def _get_client() -> anthropic.Anthropic:
 
 MODEL = "claude-haiku-4-5"
 
-PAGE_TYPES = {
-    "cover", "toc", "safety", "specs",
-    "procedural", "tips", "maintenance",
-    "parts", "warranty", "other",
-}
+# PAGE_TYPES is imported from page_structurer_schema so tests can import it
+# without anthropic.  Keeping the import in the module namespace for callers
+# that already do ``from page_structurer import PAGE_TYPES``.
+_ = PAGE_TYPES  # re-export preserved via import above; suppress unused warning.
 
 SYSTEM_PROMPT = """\
 You are a structured data extractor for technical product manuals.
@@ -98,8 +135,11 @@ When completing the "figures" array, combine both sources:
   "continues_previous": <boolean — true if the content clearly continues mid-sentence, mid-list, or mid-procedure from the previous page; always false for page 1>,
   "steps":              <array of strings — each numbered or lettered procedural step as a separate string, verbatim; empty array if no steps>,
   "figures":            <array of figure objects — see below; empty array if no diagrams or images>,
-  "has_table":          <boolean — true if a data table is visible on this page>,
+  "has_table":          <boolean — true if any data table is visible on this page>,
   "table_description":  <string | null — one sentence describing the table content; null if no table>,
+  "tables":             <array of table objects — see below; empty array if no settings/specs tables>,
+  "table_rows":         <array of troubleshooting-row objects — see below; empty array if no troubleshooting matrix>,
+  "warnings":           <array of warning objects — see below; empty array if no safety callouts>,
   "page_type":          <string — one of: "cover", "toc", "safety", "specs", "procedural", "tips", "maintenance", "parts", "warranty", "other">
 }
 
@@ -108,6 +148,30 @@ When completing the "figures" array, combine both sources:
   "figure_id":   <string — format "fig_{page_number}_{index}" e.g. "fig_12_1">,
   "description": <string — 1-2 sentences describing what the diagram or image shows>,
   "labels":      <array of strings — every visible text label in the diagram>
+}
+
+## Table object schema  (use for SPECS / SETTINGS tables — NOT troubleshooting)
+{
+  "table_id":   <string — format "tbl_{page_number}_{index}" e.g. "tbl_12_1">,
+  "table_type": <string — one of: "specs", "settings", "other">,
+  "caption":    <string | null — the table caption or heading, verbatim; null if none>,
+  "headers":    <array of strings — the column headers, verbatim, in visual order>,
+  "rows":       <array of objects — one object per body row, keyed by the column header>,
+  "notes":      <string | null — any asterisk / footnote text attached to the table; null if none>
+}
+
+## Troubleshooting row object schema  (use for TROUBLESHOOTING matrices)
+{
+  "table_id":   <string — shared across all rows of the same matrix>,
+  "problem":    <string — the verbatim symptom / problem statement>,
+  "causes":     <array of strings — each distinct cause as a separate item, verbatim>,
+  "solutions":  <array of strings — each distinct fix / solution as a separate item, verbatim>
+}
+
+## Warning object schema
+{
+  "text":     <string — the FULL verbatim callout text, including the "WARNING:" / "DANGER:" / "CAUTION:" / "NOTE:" prefix. Never paraphrase. Never summarise.>,
+  "severity": <string — one of: "note", "caution", "warning", "danger" — matching the printed label>
 }
 
 ## Decision rules
@@ -135,6 +199,25 @@ figures:
 - Labels must include ALL text visible inside or directly adjacent to the diagram.
 - Cross-reference the screenshot (context) and the high-res crops (detail) to capture complete label sets.
 
+tables:
+- Extract settings tables, specs tables, duty-cycle tables, polarity matrices — any grid of (input → value) data that isn't a troubleshooting matrix.
+- Preserve units exactly as printed ("18.5 V", "320 ipm", "3/16 in").
+- Row objects must use the column header strings (verbatim) as keys.
+- If a cell is empty or a dash, omit the key from that row.
+
+table_rows:
+- Use ONLY for troubleshooting / fault-finding matrices that have columns like "Problem", "Cause", "Solution" (or "Symptom", "Possible Cause", "Remedy", etc).
+- Emit one array element per body row of such a matrix.
+- Split multi-cause cells on semicolons or bullet marks — each distinct cause is its own string.
+- Split multi-step fix cells the same way — each distinct step/fix is its own string.
+- If the same page has several troubleshooting matrices, share the ``table_id`` across rows of the same matrix and change it between matrices.
+
+warnings:
+- Capture every callout printed as "NOTE", "CAUTION", "WARNING", or "DANGER" — including ANSI-style safety colour banners.
+- The ``text`` field must include the FULL body of the callout, verbatim, with the prefix label preserved. Do NOT drop the prefix.
+- Set ``severity`` to match the printed label. If the label is ambiguous, default to "warning".
+- Do not fabricate warnings for generic cautionary language that is not set off as a formal callout.
+
 page_type:
 - "cover"       — title page or product image page
 - "toc"         — table of contents
@@ -147,52 +230,6 @@ page_type:
 - "warranty"    — warranty information
 - "other"       — anything else
 """
-
-# ── Data classes ──────────────────────────────────────────────────────────────
-
-@dataclass
-class FigureData:
-    figure_id: str
-    description: str
-    labels: list[str] = field(default_factory=list)
-
-
-@dataclass
-class StructuredPage:
-    page_number: int
-    section_title: str | None
-    is_new_section: bool
-    continues_previous: bool
-    steps: list[str]
-    figures: list[FigureData]
-    has_table: bool
-    table_description: str | None
-    page_type: str
-    parse_failed: bool
-    model: str
-
-    def to_dict(self) -> dict:
-        return {
-            "page_number": self.page_number,
-            "section_title": self.section_title,
-            "is_new_section": self.is_new_section,
-            "continues_previous": self.continues_previous,
-            "steps": self.steps,
-            "figures": [
-                {
-                    "figure_id": f.figure_id,
-                    "description": f.description,
-                    "labels": f.labels,
-                }
-                for f in self.figures
-            ],
-            "has_table": self.has_table,
-            "table_description": self.table_description,
-            "page_type": self.page_type,
-            "parse_failed": self.parse_failed,
-            "model": self.model,
-        }
-
 
 # ── Image helpers ─────────────────────────────────────────────────────────────
 
@@ -309,37 +346,9 @@ def _parse_response(raw: str, page_number: int) -> dict | None:
 
 
 def _validate_and_fill(data: dict, page_number: int) -> StructuredPage:
-    """
-    Validate parsed dict against expected schema.
-    Fill missing fields with safe defaults — never raise.
-    """
-    figures = []
-    for i, fig in enumerate(data.get("figures") or [], start=1):
-        if not isinstance(fig, dict):
-            continue
-        figures.append(FigureData(
-            figure_id=fig.get("figure_id") or f"fig_{page_number}_{i}",
-            description=fig.get("description") or "",
-            labels=[str(l) for l in (fig.get("labels") or [])],
-        ))
-
-    page_type = data.get("page_type") or "other"
-    if page_type not in PAGE_TYPES:
-        page_type = "other"
-
-    return StructuredPage(
-        page_number=data.get("page_number") or page_number,
-        section_title=data.get("section_title") or None,
-        is_new_section=bool(data.get("is_new_section", False)),
-        continues_previous=bool(data.get("continues_previous", False)),
-        steps=[str(s) for s in (data.get("steps") or [])],
-        figures=figures,
-        has_table=bool(data.get("has_table", False)),
-        table_description=data.get("table_description") or None,
-        page_type=page_type,
-        parse_failed=False,
-        model=MODEL,
-    )
+    """Thin wrapper around :func:`page_structurer_schema.validate_and_fill` that
+    injects this module's MODEL constant."""
+    return _validate_and_fill_from_schema(data, page_number, model=MODEL)
 
 
 # ── Main structuring function ─────────────────────────────────────────────────
@@ -413,18 +422,6 @@ def structure_page(page_data: dict) -> StructuredPage:
 
 
 def _failed_page(page_number: int) -> StructuredPage:
-    """Safe fallback for a page that could not be structured."""
-    return StructuredPage(
-        page_number=page_number,
-        section_title=None,
-        is_new_section=False,
-        continues_previous=False,
-        steps=[],
-        figures=[],
-        has_table=False,
-        table_description=None,
-        page_type="other",
-        parse_failed=True,
-        model=MODEL,
-    )
+    """Thin wrapper around :func:`page_structurer_schema.failed_page`."""
+    return _failed_page_from_schema(page_number, model=MODEL)
 

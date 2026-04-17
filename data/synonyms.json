@@ -1,0 +1,106 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Curated welding-domain synonym expansion table for query rewriting. Keys are normalised (lowercase, single-space). Aliases are alternative phrasings the retrieval layer should substitute into fan-out queries. Keep entries short and specific.",
+    "last_updated": "2026-04-16"
+  },
+  "_house_rules": [
+    "Keys must be lowercase with single spaces between words.",
+    "Aliases should not repeat the key itself.",
+    "Prefer adding an alias to an existing key over creating near-duplicate keys.",
+    "If a term is ambiguous across processes (MIG vs Stick), list all process-specific expansions together so the Planner can pick."
+  ],
+
+  "processes": {
+    "mig": ["gmaw", "gas metal arc welding", "wire welding", "wire feed welding", "short circuit welding"],
+    "gmaw": ["mig", "gas metal arc welding"],
+    "tig": ["gtaw", "gas tungsten arc welding", "heliarc"],
+    "gtaw": ["tig", "gas tungsten arc welding"],
+    "stick": ["smaw", "shielded metal arc welding", "arc welding", "stick welding"],
+    "smaw": ["stick", "shielded metal arc welding", "arc welding"],
+    "flux core": ["fcaw", "flux-cored", "flux cored", "gasless wire welding", "self-shielded wire"],
+    "fcaw": ["flux core", "flux-cored", "flux cored", "gasless wire welding"]
+  },
+
+  "equipment": {
+    "wire feeder": ["feeder motor", "drive roll assembly", "spool gun", "wire drive"],
+    "drive roll": ["feed roll", "drive wheel", "wire feed roller"],
+    "liner": ["gun liner", "cable liner", "wire liner"],
+    "contact tip": ["contact tube", "tip"],
+    "nozzle": ["gas cup", "shroud"],
+    "ground clamp": ["work clamp", "earth clamp", "work lead clamp"],
+    "electrode holder": ["stinger", "electrode clamp"],
+    "torch": ["gun", "welding gun", "welding torch", "mig gun", "tig torch"],
+    "polarity switch": ["dcen dcep switch", "polarity selector"],
+    "gas regulator": ["pressure regulator", "flow meter", "flowgauge"],
+    "consumables": ["wire", "electrode", "filler metal", "rod", "tip liner nozzle"]
+  },
+
+  "symptoms": {
+    "not feeding": ["wire not feeding", "wire stops feeding", "wire jam", "feeder stalls", "no wire feed", "feeder not working"],
+    "not welding": ["no arc", "arc won't start", "won't strike arc", "machine won't weld", "no output"],
+    "not starting": ["won't turn on", "will not power on", "no power", "dead machine"],
+    "porosity": ["pinholes", "bubbles", "gas holes", "porous weld"],
+    "spatter": ["excessive spatter", "too much spatter", "spatter balls"],
+    "burn through": ["blow through", "burned through", "hole in weld"],
+    "undercut": ["undercutting", "groove at weld toe"],
+    "cold weld": ["lack of fusion", "cold lap", "poor penetration"],
+    "birdnest": ["bird's nest", "bird nest", "wire tangle at drive rolls"],
+    "burnback": ["burn back", "wire fused to tip"],
+    "overheating": ["thermal shutdown", "overheat", "duty cycle exceeded", "machine shuts off during weld"],
+    "erratic arc": ["unstable arc", "arc wandering", "arc cuts in and out"],
+    "excessive smoke": ["too much smoke", "heavy fume", "dirty weld"],
+    "gun gets hot": ["torch overheating", "gun overheats", "handle too hot"]
+  },
+
+  "parameters": {
+    "duty cycle": ["continuous duty", "runtime", "work cycle", "duty rating"],
+    "amperage": ["amps", "current", "output current", "welding current"],
+    "voltage": ["volts", "arc voltage", "output voltage"],
+    "wire feed speed": ["wfs", "wire speed", "feed rate", "ipm"],
+    "polarity": ["electrode positive", "electrode negative", "dcep", "dcen", "reverse polarity", "straight polarity"],
+    "dcep": ["electrode positive", "reverse polarity", "dc positive"],
+    "dcen": ["electrode negative", "straight polarity", "dc negative"],
+    "heat input": ["energy input", "joules per inch", "kj/in"],
+    "travel speed": ["travel rate", "movement speed", "inches per minute"],
+    "stick out": ["stickout", "electrode extension", "cte"],
+    "input voltage": ["line voltage", "primary voltage", "input power", "120v 240v"],
+    "shielding gas": ["gas", "cover gas", "argon", "co2", "argon co2 mix", "75 25"]
+  },
+
+  "materials": {
+    "mild steel": ["carbon steel", "low carbon steel", "a36", "ms"],
+    "stainless": ["stainless steel", "ss", "304", "308l", "309l", "316"],
+    "aluminum": ["aluminium", "al", "4043", "5356", "6061"],
+    "cast iron": ["cast", "gray iron", "ductile iron"],
+    "galvanized": ["galvanised", "zinc coated", "galv"]
+  },
+
+  "gas_mixes": {
+    "c25": ["75 25", "75/25 argon co2", "75 percent argon", "75% ar 25% co2"],
+    "pure argon": ["100 argon", "argon", "ar 100"],
+    "pure co2": ["100 co2", "c100", "straight co2"],
+    "tri-mix": ["trimix", "90 7.5 2.5", "helium argon co2"]
+  },
+
+  "safety": {
+    "arc flash": ["arc exposure", "arc eye", "welder's flash"],
+    "fumes": ["welding fume", "smoke inhalation", "fume extraction"],
+    "shock": ["electric shock", "electrocution"],
+    "ppe": ["personal protective equipment", "welding helmet", "gloves", "jacket", "respirator"]
+  },
+
+  "abbreviations": {
+    "gmaw": ["mig"],
+    "gtaw": ["tig"],
+    "smaw": ["stick"],
+    "fcaw": ["flux core", "flux-cored"],
+    "dcep": ["electrode positive"],
+    "dcen": ["electrode negative"],
+    "wfs": ["wire feed speed"],
+    "ipm": ["inches per minute"],
+    "cfm": ["cubic feet per minute", "gas flow rate"],
+    "cfh": ["cubic feet per hour", "gas flow rate"],
+    "ppe": ["personal protective equipment"]
+  }
+}

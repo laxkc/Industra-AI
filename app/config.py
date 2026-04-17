@@ -38,6 +38,41 @@ WEAVIATE_COLLECTION: str = os.environ.get("WEAVIATE_COLLECTION", "Chunks")
 # ── Search backend label (displayed in health UI) ─────────────────────────────
 SEARCH_BACKEND: str = "weaviate"
 
+# ── Retrieval v2 feature flags (Phase 1 of agent refactor) ────────────────────
+# Toggle new retrieval behavior without removing the legacy path.  Each flag
+# defaults to False so existing deployments are untouched until explicitly
+# opted in via env var.  See docs/agent-refactor-plan.md §5 and §12.
+
+
+def _env_bool(key: str, default: bool = False) -> bool:
+    raw = os.environ.get(key)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(key: str, default: int) -> int:
+    raw = os.environ.get(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+# Master switch for the v2 retrieval pipeline (expansion + rerank).
+# When False, hybrid.retrieve() behaves exactly as before.
+RETRIEVAL_V2_ENABLED: bool = _env_bool("RETRIEVAL_V2_ENABLED", default=False)
+
+# Query expansion controls.
+EXPANSION_ENABLED: bool = _env_bool("EXPANSION_ENABLED", default=False)
+EXPANSION_MAX: int = _env_int("EXPANSION_MAX", default=4)  # includes the original
+
+# Cross-encoder rerank controls.
+RERANK_ENABLED: bool = _env_bool("RERANK_ENABLED", default=False)
+RERANK_TOP_N: int = _env_int("RERANK_TOP_N", default=20)
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

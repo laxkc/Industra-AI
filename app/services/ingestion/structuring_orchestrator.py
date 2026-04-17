@@ -113,7 +113,50 @@ def _structured_to_markdown(structured: dict, page_data: dict) -> str:
             lines.append(f"Labels: {', '.join(labels)}")
         lines.append("")
 
-    if structured.get("has_table") and structured.get("table_description"):
+    # v2 structured tables — render before the legacy one-liner.
+    tables = structured.get("tables") or []
+    for tbl in tables:
+        caption = tbl.get("caption") or ""
+        lines.append("\n**Table" + (f": {caption}" if caption else "") + "**")
+        headers = tbl.get("headers") or []
+        if headers:
+            lines.append("| " + " | ".join(headers) + " |")
+            lines.append("|" + "|".join(["---"] * len(headers)) + "|")
+            for row in tbl.get("rows") or []:
+                cells = [str(row.get(h, "")) for h in headers]
+                lines.append("| " + " | ".join(cells) + " |")
+        if tbl.get("notes"):
+            lines.append(f"\n*Notes:* {tbl['notes']}")
+        lines.append("")
+
+    # v2 troubleshooting rows.
+    table_rows = structured.get("table_rows") or []
+    if table_rows:
+        lines.append("\n### Troubleshooting\n")
+        for row in table_rows:
+            problem = row.get("problem") or ""
+            causes = row.get("causes") or []
+            solutions = row.get("solutions") or []
+            lines.append(f"- **{problem}**")
+            if causes:
+                lines.append(f"  - Causes: {'; '.join(causes)}")
+            if solutions:
+                lines.append(f"  - Solutions: {'; '.join(solutions)}")
+        lines.append("")
+
+    # v2 warnings (verbatim).
+    warnings = structured.get("warnings") or []
+    for w in warnings:
+        if isinstance(w, dict):
+            text = w.get("text") or ""
+            sev = (w.get("severity") or "warning").upper()
+        else:
+            text = str(w)
+            sev = "WARNING"
+        lines.append(f"\n> **{sev}:** {text}")
+
+    # Legacy one-liner — kept for back-compat when tables[] is empty.
+    if not tables and structured.get("has_table") and structured.get("table_description"):
         lines.append(f"\n**Table:** {structured['table_description']}\n")
 
     return "\n".join(lines)

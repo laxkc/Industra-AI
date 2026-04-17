@@ -22,3 +22,27 @@ dependencies = [
     "pymupdf>=1.27.2.2",
     "sentence-transformers>=5.4.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-mock>=3.12.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+]
+markers = [
+    "integration: tests requiring Postgres/Weaviate/Anthropic (skipped by default in CI)",
+    "slow: tests that take more than ~1s (e.g. real model loads)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]

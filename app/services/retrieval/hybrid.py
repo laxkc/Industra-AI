@@ -22,12 +22,11 @@ Public API
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 from app.database import get_db
 from app.services.embeddings.embedder import get_model
 from app.services.retrieval.lexical import search_lexical, LexicalHit
 from app.services.retrieval.semantic import search_semantic, SemanticHit
+from app.services.retrieval.types import RetrievalResult
 
 # Standard RRF constant — do not tune without good reason
 _RRF_K = 60
@@ -39,19 +38,19 @@ MODE_LEXICAL  = "lexical"
 VALID_MODES   = {MODE_HYBRID, MODE_SEMANTIC, MODE_LEXICAL}
 
 
-# ── Result dataclass ──────────────────────────────────────────────────────────
-
-@dataclass
-class RetrievalResult:
-    chunk_id: str
-    chunk_type: str
-    page_number: int
-    section_heading: str
-    text: str
-    image_path: str | None
-    rrf_score: float
-    semantic_rank: int | None   # 1-based position in semantic results; None if absent
-    lexical_rank: int | None    # 1-based position in lexical results;  None if absent
+# ── Result dataclass (re-exported for backward compat) ────────────────────────
+# The dataclass itself now lives in ``app.services.retrieval.types`` so utility
+# modules (rerank, expand, tests) can import it without pulling in psycopg
+# or sentence-transformers.
+__all__ = [
+    "RetrievalResult",
+    "rrf_merge",
+    "retrieve",
+    "MODE_HYBRID",
+    "MODE_SEMANTIC",
+    "MODE_LEXICAL",
+    "VALID_MODES",
+]
 
 
 # ── DB helper ─────────────────────────────────────────────────────────────────
@@ -134,6 +133,100 @@ def rrf_merge(
     return results
 
 
+# ── V2 helpers (query expansion + cross-encoder rerank) ──────────────────────
+#
+# The V2 retrieval path is activated per-call by passing ``use_v2=True`` *or*
+# by setting ``RETRIEVAL_V2_ENABLED`` in the environment.  The flag defaults
+# to False so existing deployments and tests see no behavior change until
+# someone explicitly opts in.
+
+
+def _hybrid_once(
+    query: str,
+    version_id: str,
+    semantic_top_k: int,
+    lexical_top_k: int,
+) -> tuple[list[SemanticHit], list[LexicalHit]]:
+    """Run one semantic + lexical pair for the given query string."""
+    model = get_model()
+    query_vector = model.embed_query(query)
+    semantic_hits = search_semantic(query_vector, version_id, semantic_top_k)
+    lexical_hits = search_lexical(query, version_id, lexical_top_k)
+    return semantic_hits, lexical_hits
+
+
+def _merge_dedup(
+    by_chunk: dict[str, RetrievalResult],
+    new_results: list[RetrievalResult],
+) -> None:
+    """
+    Merge ``new_results`` into an in-place ``by_chunk`` dict, keeping the
+    highest RRF score seen across expansions.  The rank fields of the
+    winning entry are preserved so downstream filters (e.g. "chunk appears
+    in both systems") still work per-expansion.
+    """
+    for r in new_results:
+        existing = by_chunk.get(r.chunk_id)
+        if existing is None or r.rrf_score > existing.rrf_score:
+            by_chunk[r.chunk_id] = r
+
+
+def _v2_hybrid(
+    query: str,
+    version_id: str,
+    top_k: int,
+    semantic_top_k: int,
+    lexical_top_k: int,
+    *,
+    expand_enabled: bool,
+    expansion_max: int,
+    rerank_enabled: bool,
+    rerank_top_n: int,
+) -> list[RetrievalResult]:
+    """
+    V2 hybrid retrieval:
+      1. Expand the query (if enabled) into up to ``expansion_max`` variants.
+      2. Run hybrid(semantic+lexical) for each variant in turn.
+      3. RRF-merge each variant's results.
+      4. Dedup across variants, keeping the best RRF score per chunk_id.
+      5. Cross-encoder rerank (if enabled) the top ``rerank_top_n``.
+      6. Return ``top_k``.
+
+    Imports for ``expand`` and ``rerank`` are deferred so the legacy path
+    never loads the synonyms file or the CrossEncoder model.
+    """
+    # Step 1 — expansions
+    if expand_enabled:
+        from app.services.retrieval.expand import expand_query
+        variants = expand_query(query, max_expansions=expansion_max)
+    else:
+        variants = [query]
+
+    # Steps 2 + 3 + 4 — run hybrid per variant and dedup
+    by_chunk: dict[str, RetrievalResult] = {}
+    for variant in variants:
+        semantic_hits, lexical_hits = _hybrid_once(
+            variant, version_id, semantic_top_k, lexical_top_k,
+        )
+        merged = rrf_merge(semantic_hits, lexical_hits)
+        _merge_dedup(by_chunk, merged)
+
+    # Sort by RRF score, keep a generous head for rerank
+    candidates = sorted(by_chunk.values(), key=lambda r: r.rrf_score, reverse=True)
+
+    # Step 5 — rerank (lazy import — skips the model load unless enabled)
+    if rerank_enabled and candidates:
+        from app.services.retrieval.rerank import rerank as _rerank
+        # Rerank a head larger than top_k so the reordering actually changes
+        # the top-k.  Respect rerank_top_n as the hard cap.
+        head_size = max(top_k, min(rerank_top_n, len(candidates)))
+        candidates = _rerank(query, candidates[:head_size], top_n=head_size) + \
+                     candidates[head_size:]
+
+    # Step 6 — trim to top_k
+    return candidates[:top_k]
+
+
 # ── Top-level retrieve() ──────────────────────────────────────────────────────
 
 def retrieve(
@@ -143,15 +236,28 @@ def retrieve(
     mode: str = MODE_HYBRID,
     semantic_top_k: int = 20,
     lexical_top_k: int = 20,
+    *,
+    use_v2: bool | None = None,
+    expansion_max: int | None = None,
+    rerank_top_n: int | None = None,
 ) -> list[RetrievalResult]:
     """
-    Main retrieval entry point for Phase 7.
+    Main retrieval entry point.
 
-    mode="hybrid"   → RRF(semantic + lexical)  [default]
-    mode="semantic" → pure Weaviate cosine search
-    mode="lexical"  → pure PostgreSQL FTS
+    Parameters
+    ----------
+    mode
+        "hybrid"   → RRF(semantic + lexical)  [default]
+        "semantic" → pure Weaviate cosine search
+        "lexical"  → pure PostgreSQL FTS
+    use_v2
+        Opt-in switch for the V2 hybrid path (query expansion + cross-encoder
+        rerank).  When ``None`` (default), reads ``RETRIEVAL_V2_ENABLED`` from
+        env via :mod:`app.config`.  Ignored unless ``mode=="hybrid"``.
+    expansion_max, rerank_top_n
+        Per-call overrides for the corresponding config values.
 
-    Returns at most top_k results.
+    Returns at most ``top_k`` results.
     """
     if mode not in VALID_MODES:
         raise ValueError(f"Invalid mode '{mode}'. Choose from: {VALID_MODES}")
@@ -160,21 +266,38 @@ def retrieve(
     if not version_id:
         raise RuntimeError(f"No document_version found for document {document_id}.")
 
-    # ── Semantic branch ───────────────────────────────────────────────────────
+    # ── V2 path (opt-in) ──────────────────────────────────────────────────────
+    if mode == MODE_HYBRID:
+        from app import config as _cfg  # local import — avoids cycles on cold boot
+        enabled = use_v2 if use_v2 is not None else _cfg.RETRIEVAL_V2_ENABLED
+        if enabled:
+            return _v2_hybrid(
+                query=query,
+                version_id=version_id,
+                top_k=top_k,
+                semantic_top_k=semantic_top_k,
+                lexical_top_k=lexical_top_k,
+                expand_enabled=_cfg.EXPANSION_ENABLED,
+                expansion_max=expansion_max or _cfg.EXPANSION_MAX,
+                rerank_enabled=_cfg.RERANK_ENABLED,
+                rerank_top_n=rerank_top_n or _cfg.RERANK_TOP_N,
+            )
+
+    # ── V1 / legacy path ──────────────────────────────────────────────────────
+    # Semantic branch
     semantic_hits: list[SemanticHit] = []
     if mode in (MODE_HYBRID, MODE_SEMANTIC):
         model = get_model()
         query_vector = model.embed_query(query)
         semantic_hits = search_semantic(query_vector, version_id, semantic_top_k)
 
-    # ── Lexical branch ────────────────────────────────────────────────────────
+    # Lexical branch
     lexical_hits: list[LexicalHit] = []
     if mode in (MODE_HYBRID, MODE_LEXICAL):
         lexical_hits = search_lexical(query, version_id, lexical_top_k)
 
-    # ── Merge ─────────────────────────────────────────────────────────────────
+    # Merge
     if mode == MODE_SEMANTIC:
-        # Wrap semantic hits directly as RetrievalResult (no RRF needed)
         results = [
             RetrievalResult(
                 chunk_id=h.chunk_id,
