@@ -24,10 +24,15 @@ from app.services.retrieval.hybrid import RetrievalResult
 
 # ── Budget constants ──────────────────────────────────────────────────────────
 
-MAX_CONTEXT_CHARS  = 16_000   # ~4 000 tokens — safe for any Claude model
+MAX_CONTEXT_CHARS  = 32_000   # ~8 000 tokens — Claude Haiku handles 200K context,
+                               # 32 K gives rich context without inflating cost.
 MIN_RRF_SCORE      = 0.005    # below this the chunk is unlikely to help
 MIN_TEXT_LEN       = 30       # skip near-empty chunks (nav breadcrumbs, etc.)
-MAX_PER_SECTION    = 3        # max chunks kept per section heading after dedup
+MAX_PER_SECTION    = 20       # max chunks kept per section heading after dedup.
+                               # Set high so the token BUDGET is the only real gate.
+                               # A low cap (e.g. 3) is catastrophic when many pages
+                               # have section_title=null and all land in "Untitled" —
+                               # the entire manual would collapse to 3 chunks.
 CHUNK_HEADER_CHARS = 80       # estimated overhead per chunk (header + newlines)
 
 # Chunk-type priority for within-section dedup (higher = keep first)
@@ -96,16 +101,16 @@ def _dedup(results: list[RetrievalResult]) -> list[RetrievalResult]:
 
 def _sort_chunks(results: list[RetrievalResult]) -> list[RetrievalResult]:
     """
-    Two-level sort:
-      1. Section's maximum RRF score — descending (most relevant section first).
-         This ensures the budget pass includes the most answer-relevant content
-         even when that content lives deep in the document.
-      2. Page number within each section — ascending (document order for coherence).
-      3. Chunk-type priority within a page — steps before text before figures.
+    Three-level sort that keeps the most answer-relevant content first so the
+    budget pass always includes the highest-value chunks:
 
-    Pure page-order would push early-document, low-relevance chunks ahead of
-    later high-relevance ones (e.g. a TOC page at p2 crowding out a diagnosis
-    page at p37).
+      1. Section's maximum RRF score — descending (most relevant section first).
+      2. Chunk's own RRF score — descending within the section.
+         Critical for "Untitled" sections: when many pages lack a section_title
+         they all land here, so individual RRF score is the only relevance signal.
+         (Old behaviour: page_number ascending — caused cover/TOC pages at p1–p5
+          to crowd out spec pages at p18–p29 that the retriever actually wanted.)
+      3. Chunk-type priority — steps > figure > text > table (tiebreaker).
     """
     from collections import defaultdict
 
@@ -118,9 +123,9 @@ def _sort_chunks(results: list[RetrievalResult]) -> list[RetrievalResult]:
     return sorted(
         results,
         key=lambda r: (
-            -section_max_score[r.section_heading],   # 1. best sections first
-            r.page_number,                            # 2. page order within section
-            -_TYPE_PRIORITY.get(r.chunk_type, 0),    # 3. steps > figure > text > table
+            -section_max_score[r.section_heading],  # 1. best section first
+            -r.rrf_score,                            # 2. most relevant chunk first
+            -_TYPE_PRIORITY.get(r.chunk_type, 0),   # 3. steps > figure > text > table
         ),
     )
 

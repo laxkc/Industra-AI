@@ -4,15 +4,30 @@ Phase 2 orchestrator — drives page structuring for an entire document.
 Responsibilities:
   1. Create a document_version record (bridges documents → pages/sections/chunks)
   2. Load Phase 1 page JSONs from disk
-  3. Call page_structurer.structure_page() for each page
+  3. Call page_structurer.structure_page() for each page — in parallel
   4. Enrich the on-disk page JSON with the structured output
   5. Persist each page to the PostgreSQL pages table
   6. Update documents.latest_version_id on completion
   7. Report progress via callback so the job runner can update the DB
+
+Parallelism strategy
+--------------------
+Claude API calls are I/O-bound. We use a ThreadPoolExecutor with MAX_WORKERS=5
+to run multiple structure_page() calls concurrently. This is ~5× faster than
+the previous sequential loop and keeps the document within the pipeline timeout
+even for 200-page PDFs.
+
+Thread-safety notes:
+- structure_page() never raises (returns _failed_page() on any error).
+- Progress callbacks (_progress → get_db()) open their own connection per call
+  and are invoked only from the main orchestrator thread (inside as_completed).
+- DB writes (_upsert_page_row) happen after all futures complete, in page order,
+  on the main thread — no locking required.
 """
 
 import json
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -20,6 +35,10 @@ from typing import Callable
 from app.database import get_db
 from app.services.ingestion.page_structurer import structure_page
 from app.services.storage import list_page_jsons, page_json_path, original_pdf_path
+
+# Maximum concurrent Claude API calls. Keeps us within Haiku rate limits
+# while delivering ~5× throughput over sequential processing.
+MAX_WORKERS = 5
 
 
 # ── Document version helpers ──────────────────────────────────────────────────
@@ -149,8 +168,8 @@ def run_structuring(
     Full Phase 2 structuring pipeline for one document.
 
     - Loads all Phase 1 page JSONs from disk
-    - Calls Claude per page via page_structurer.structure_page()
-    - Enriches the on-disk JSON and persists to DB
+    - Calls Claude per page via page_structurer.structure_page() — in parallel
+    - Enriches the on-disk JSON and persists to DB in page order
     - Returns a StructuringResult summary
     """
 
@@ -181,14 +200,33 @@ def run_structuring(
 
     _progress(10, f"Starting structuring — {total} pages")
 
-    # ── Step 3: process each page ─────────────────────────────────────────────
-    for i, page_data in enumerate(pages, start=1):
-        page_number = page_data["page_number"]
-        pct = 10 + int((i / total) * 80)  # 10% → 90%
-        _progress(pct, f"Structuring page {i}/{total}")
+    # ── Step 3a: fan-out — submit all pages to the thread pool ────────────────
+    # futures_by_index[i] maps original page index → Future[StructuredPage]
+    # so we can collect results in page order after all calls complete.
+    futures_by_index: dict[int, Future] = {}
 
-        structured = structure_page(page_data)
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        for i, page_data in enumerate(pages):
+            futures_by_index[i] = executor.submit(structure_page, page_data)
+
+        # ── Step 3b: report progress as futures complete (main thread only) ──
+        # as_completed yields each future the moment it finishes — this drives
+        # the progress bar without waiting for the slowest page to block others.
+        completed_count = 0
+        for _ in as_completed(futures_by_index.values()):
+            completed_count += 1
+            pct = 10 + int((completed_count / total) * 80)  # 10% → 90%
+            _progress(pct, f"Structuring pages… {completed_count}/{total}")
+
+    # executor.__exit__ above blocks until every future is done before we proceed.
+
+    # ── Step 3c: collect results in original page order, then write ───────────
+    # All futures are already resolved — .result() returns immediately.
+    # Writing in original order ensures page_number sequence is preserved in DB.
+    for i, page_data in enumerate(pages):
+        structured = futures_by_index[i].result()
         structured_dict = structured.to_dict()
+        page_number = page_data["page_number"]
 
         if structured.parse_failed:
             parse_failed += 1

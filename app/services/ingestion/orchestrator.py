@@ -11,8 +11,13 @@ Output per page (written to storage/documents/{doc_id}/pages/page_NNN.json):
     "image_paths": [
         "/assets/documents/{doc_id}/images/page_001_img_001.png"
     ],
-    "screenshot_path": null
+    "screenshot_path": "/assets/documents/{doc_id}/images/page_001_screenshot.png"
 }
+
+screenshot_path is ALWAYS populated (never null) — a full-page screenshot is
+taken for every page regardless of whether embedded images were found.
+image_paths contains only large embedded image crops (>= 100×100 px).
+Junk objects (bullets, rules, logos) are filtered out in image_extractor.
 
 image_paths and screenshot_path are stored as API-relative URLs so the
 frontend can render them directly.
@@ -37,8 +42,8 @@ class IngestionResult:
     total_pages: int
     pages_with_text: int
     pages_without_text: int   # text extraction failed or empty
-    total_images: int          # embedded images extracted
-    total_screenshots: int     # fallback screenshots taken
+    total_images: int          # large embedded image crops saved
+    total_screenshots: int     # full-page screenshots taken (should equal total_pages)
     page_data: list[dict]      # one dict per page, matches JSON on disk
 
 
@@ -108,9 +113,9 @@ def run_ingestion(
             for p in img_info.image_paths:
                 image_url_paths.append(asset_url_path(p))
                 total_images += 1
-            if img_info.screenshot_path:
-                screenshot_url = asset_url_path(img_info.screenshot_path)
-                total_screenshots += 1
+            # screenshot_path is always populated — no null guard needed
+            screenshot_url = asset_url_path(img_info.screenshot_path)
+            total_screenshots += 1
 
         page_record = {
             "page_number": page_num,

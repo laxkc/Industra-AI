@@ -177,42 +177,32 @@ async def upload_document(session_id: str, file: UploadFile) -> JSONResponse:
 @router.get("/sessions/{session_id}/documents/{document_id}/process-stream", response_model=None)
 async def process_stream(session_id: str, document_id: str, request: Request) -> StreamingResponse:
     """
-    Stream all 5 pipeline phases as SSE.
-    Client disconnect cancels remaining phases.
+    Proxy the backend pipeline SSE stream.
+    The backend route is responsible for resuming from the document's current phase.
     """
-    start_time = time.monotonic()
-    current_phase = "unknown"
-
     async def generate() -> AsyncGenerator[str, None]:
-        nonlocal current_phase
         try:
-            for idx, phase in enumerate(PHASES):
-                current_phase = phase
-                if await request.is_disconnected():
-                    logger.info("Client disconnected before phase %s", phase)
-                    return
+            async with httpx.AsyncClient(timeout=None) as client:
+                async with client.stream(
+                    "GET",
+                    f"{BACKEND_URL}/sessions/{session_id}/documents/{document_id}/process-stream",
+                ) as resp:
+                    if resp.status_code >= 400:
+                        body = await resp.aread()
+                        raise RuntimeError(
+                            f"Backend pipeline returned HTTP {resp.status_code}: {body.decode(errors='ignore')}"
+                        )
 
-                async for chunk in _run_phase(phase, idx, document_id):
-                    yield chunk
+                    async for chunk in resp.aiter_text():
+                        if await request.is_disconnected():
+                            logger.info("Client disconnected during proxied pipeline for document %s", document_id)
+                            return
+                        yield chunk
 
-            elapsed_ms = round((time.monotonic() - start_time) * 1000)
-            logger.info(
-                '"event":"pipeline_complete","document_id":"%s","duration_ms":%d',
-                document_id,
-                elapsed_ms,
-            )
-            # Invalidate caches
             cache.invalidate_prefix(f"sessions:{session_id}")
-            yield _sse("pipeline_done", {
-                "document_id": document_id,
-                "final_status": "embedded",
-            })
-        except asyncio.CancelledError:
-            logger.info("Pipeline cancelled for document %s", document_id)
-            raise
         except Exception as exc:
-            logger.exception("Pipeline error for document %s at phase %s", document_id, current_phase)
-            yield _sse("pipeline_error", {"phase": current_phase, "error": str(exc)})
+            logger.exception("Pipeline proxy error for document %s", document_id)
+            yield _sse("pipeline_error", {"phase": "unknown", "error": str(exc)})
 
     return StreamingResponse(
         generate(),

@@ -515,6 +515,52 @@ def link_sections(document_id: str) -> dict:
     }
 
 
+# ── POST /documents/{document_id}/reset ──────────────────────────────────────
+
+@router.post("/{document_id}/reset", response_model=DocumentResponse)
+def reset_document(document_id: str) -> DocumentResponse:
+    """
+    Reset a document back to 'ready' so the pipeline can re-run from the
+    structure phase (phases 2–5: structure → reconstruct → chunk → embed).
+
+    Use this when structuring produced all parse_failed=True results (e.g.
+    due to API rate limiting) or when the document is stuck in a terminal
+    state. Not allowed while the document is actively processing.
+
+    Allowed from: embedded, failed, structured, reconstructed, chunked.
+    """
+    RESETTABLE = {"embedded", "failed", "structured", "reconstructed", "chunked"}
+    BLOCKED = {"parsing", "structuring", "reconstructing", "chunking", "embedding"}
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM documents WHERE id = %s", (document_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+
+        if row["status"] in BLOCKED:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Document is actively processing (status='{row['status']}'). Wait for it to finish before resetting.",
+            )
+        if row["status"] not in RESETTABLE:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot reset document in status '{row['status']}'. Must be one of: {sorted(RESETTABLE)}.",
+            )
+
+        conn.execute(
+            "UPDATE documents SET status = 'ready', last_error = NULL, updated_at = NOW() WHERE id = %s",
+            (document_id,),
+        )
+        updated = conn.execute(
+            "SELECT * FROM documents WHERE id = %s", (document_id,)
+        ).fetchone()
+
+    return _row_to_document(updated)
+
+
 # ── GET /documents/{document_id}/integrity ────────────────────────────────────
 
 @router.get("/{document_id}/integrity")

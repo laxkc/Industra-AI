@@ -56,11 +56,74 @@ _DONE_STATUS = {
     "embed":       "embedded",
 }
 
-PIPELINE_TIMEOUT = 300  # seconds per phase
+# Timeout constants
+_BASE_TIMEOUT = 120            # seconds — floor applied to every phase
+_STRUCTURE_SECS_PER_PAGE = 15  # budget per page for the structure phase.
+                                #
+                                # Empirical observation: under API rate pressure each
+                                # call can take 15–25 s (3 s call + up to 14 s backoff).
+                                # With 5 workers the wall time per page is ~3–5 s on
+                                # average, but we need headroom for burst retries.
+                                #
+                                # Budget math at 15 s/page:
+                                #   48-page doc  → max(120, 48×15)  = 720 s
+                                #   200-page doc → max(120, 200×15) = 3000 s
+                                # Ideal wall time (5 workers, 3 s/call):
+                                #   48-page doc  → 48/5 × 3 s ≈  30 s  (24× headroom)
+                                #   200-page doc → 200/5 × 3 s ≈ 120 s (25× headroom)
+                                # Worst-case wall time (all calls hit max retry ~25 s):
+                                #   48-page doc  → 48/5 × 25 s = 240 s  (3× headroom)
+                                #   200-page doc → 200/5 × 25 s = 1000 s (3× headroom)
+
+_STATUS_TO_PHASE_INDEX = {
+    "uploaded": 0,
+    "parsing": 0,
+    "ready": 1,
+    "structuring": 1,
+    "structured": 2,
+    "reconstructing": 2,
+    "reconstructed": 3,
+    "chunking": 3,
+    "chunked": 4,
+    "embedding": 4,
+    "embedded": 5,
+}
 
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _phase_start_index_for_status(status: str) -> int:
+    return _STATUS_TO_PHASE_INDEX.get(status, 0)
+
+
+def _phase_timeout(phase: str, document_id: str) -> int:
+    """
+    Return a phase-specific timeout in seconds.
+
+    The structure phase is the only one whose duration scales with page count —
+    it makes one Claude API call per page. All other phases use the base timeout.
+
+    For structure: timeout = max(base, page_count × per_page_budget)
+    Example: 200-page doc → max(120, 200×5) = 1000 s
+             20-page doc  → max(120, 20×5)  = 120 s  (floor kicks in)
+    """
+    if phase != "structure":
+        return _BASE_TIMEOUT
+
+    try:
+        from app.services.storage import list_page_jsons  # noqa: PLC0415
+        pages = list_page_jsons(document_id)
+        n = len(pages) if pages else 50  # safe fallback if Phase 1 data missing
+    except Exception:
+        n = 50
+
+    timeout = max(_BASE_TIMEOUT, n * _STRUCTURE_SECS_PER_PAGE)
+    logger.debug(
+        "structure timeout doc=%s pages=%d timeout=%ds", document_id, n, timeout
+    )
+    return timeout
 
 
 # ── Phase helpers (run in thread pool) ────────────────────────────────────────
@@ -142,7 +205,8 @@ async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[s
     loop = asyncio.get_running_loop()
     job_task = loop.run_in_executor(None, _execute_phase, phase, job_id, document_id, file_path)
 
-    deadline = time.monotonic() + PIPELINE_TIMEOUT
+    timeout_secs = _phase_timeout(phase, document_id)
+    deadline = time.monotonic() + timeout_secs
     last_progress = -1
 
     while time.monotonic() < deadline:
@@ -189,7 +253,7 @@ async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[s
 
         await asyncio.sleep(0.5)
 
-    raise RuntimeError(f"Phase '{phase}' timed out after {PIPELINE_TIMEOUT}s.")
+    raise RuntimeError(f"Phase '{phase}' timed out after {timeout_secs}s.")
 
 
 # ── Route ─────────────────────────────────────────────────────────────────────
@@ -210,7 +274,23 @@ async def process_stream(
     async def generate() -> AsyncGenerator[str, None]:
         nonlocal current_phase
         try:
-            for idx, phase in enumerate(PHASES):
+            with get_db() as conn:
+                doc_row = conn.execute(
+                    "SELECT status FROM documents WHERE id = %s AND session_id = %s",
+                    (document_id, session_id),
+                ).fetchone()
+            if not doc_row:
+                raise RuntimeError(f"Document '{document_id}' not found in session '{session_id}'.")
+
+            start_idx = _phase_start_index_for_status(doc_row["status"])
+            if start_idx >= len(PHASES):
+                yield _sse("pipeline_done", {
+                    "document_id": document_id,
+                    "final_status": "embedded",
+                })
+                return
+
+            for idx, phase in enumerate(PHASES[start_idx:], start=start_idx):
                 current_phase = phase
                 if await request.is_disconnected():
                     logger.info("Client disconnected before phase %s for doc %s", phase, document_id)

@@ -1,8 +1,12 @@
 """
 Phase 2 — Page Structuring via Claude.
 
-Sends each page's raw text + best available image to Claude and extracts
+Sends each page's raw text + all available images to Claude and extracts
 a structured JSON object that Phase 3 (section reconstruction) uses.
+
+Image strategy (multi-image):
+  Image 0 — full-page screenshot  → spatial context, layout, text flow
+  Image 1+ — large embedded crops → high-res detail, labels, specs
 
 Output schema per page:
 {
@@ -30,6 +34,22 @@ import anthropic
 
 from app.config import ANTHROPIC_API_KEY
 
+# ── Module-level client singleton ─────────────────────────────────────────────
+# Re-using one Anthropic instance across all pages avoids creating a new HTTP
+# connection pool for every page (was O(N) pool creations for an N-page doc).
+# anthropic.Anthropic is thread-safe for concurrent messages.create calls.
+
+_client: anthropic.Anthropic | None = None
+
+
+def _get_client() -> anthropic.Anthropic:
+    """Return the shared Anthropic client, creating it once on first call."""
+    global _client
+    if _client is None:
+        _client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    return _client
+
+
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 MODEL = "claude-haiku-4-5"
@@ -49,6 +69,26 @@ Your job is to analyse a single page from a welding machine owner's manual and r
 - Respond with ONLY the JSON object. No markdown fences. No explanation. No extra text.
 - Every field listed below is required. Use null or [] for fields with no content.
 - Never invent content that is not visible on the page.
+
+## Image inputs
+
+You may receive one or more images per page:
+
+- The FIRST image is always a full-page screenshot at 96 DPI.
+  Use it to understand the complete layout: heading positions, text flow,
+  where diagrams sit relative to steps and captions.
+
+- Any SUBSEQUENT images are high-resolution crops extracted directly from
+  the PDF's embedded image objects.
+  Use them to read fine detail: pin labels, wire gauges, part numbers,
+  dimension tolerances, and small text inside diagrams that may be hard
+  to read in the screenshot.
+
+When completing the "figures" array, combine both sources:
+- Use the screenshot to determine figure placement, surrounding context,
+  and relationship to the steps on the page.
+- Use the high-res crops to capture exact labels and values that are
+  too small or low-resolution in the screenshot.
 
 ## JSON schema
 {
@@ -91,9 +131,9 @@ steps:
 - Do NOT merge steps. Do NOT paraphrase.
 
 figures:
-- Include every diagram, schematic, photo, or labeled illustration.
+- Include every diagram, schematic, photo, or labeled illustration visible in any of the images.
 - Labels must include ALL text visible inside or directly adjacent to the diagram.
-- If the page image is a full-page screenshot and contains a diagram, describe what you see.
+- Cross-reference the screenshot (context) and the high-res crops (detail) to capture complete label sets.
 
 page_type:
 - "cover"       — title page or product image page
@@ -156,26 +196,35 @@ class StructuredPage:
 
 # ── Image helpers ─────────────────────────────────────────────────────────────
 
-def _pick_image_path(page_data: dict) -> Path | None:
+def _gather_images(page_data: dict) -> list[Path]:
     """
-    Select the best image to send to Claude for a given page.
-    Priority: screenshot (full page context) > first embedded image > None.
-    Screenshots give Claude the complete visual layout including text positioning.
-    Embedded images are used only when no screenshot is available.
+    Return all image paths for this page as absolute filesystem paths.
+
+    Order:
+      [0] screenshot  — full-page context image (always first, always present
+                        unless extraction_failed)
+      [1+] crops      — large embedded image crops, in extraction order
+
+    All paths are stored in the JSON as API-relative URLs
+    (/assets/documents/{id}/images/...) and must be converted to absolute
+    paths via STORAGE_ROOT before reading from disk.
     """
     from app.config import STORAGE_ROOT
 
+    def _to_abs(url: str) -> Path:
+        return STORAGE_ROOT / url.lstrip("/assets/")
+
+    paths: list[Path] = []
+
+    # Screenshot first — spatial context for Claude
     if page_data.get("screenshot_path"):
-        # screenshot_path is stored as /assets/documents/{id}/images/...
-        # Convert to absolute filesystem path
-        asset_rel = page_data["screenshot_path"].lstrip("/assets/")
-        return STORAGE_ROOT / asset_rel
+        paths.append(_to_abs(page_data["screenshot_path"]))
 
-    if page_data.get("image_paths"):
-        asset_rel = page_data["image_paths"][0].lstrip("/assets/")
-        return STORAGE_ROOT / asset_rel
+    # Large crops next — high-res detail for labels and specs
+    for url in page_data.get("image_paths") or []:
+        paths.append(_to_abs(url))
 
-    return None
+    return paths
 
 
 def _encode_image(image_path: Path) -> str | None:
@@ -190,8 +239,16 @@ def _encode_image(image_path: Path) -> str | None:
 
 def _build_user_message(page_data: dict) -> list[dict]:
     """
-    Construct the content blocks for the user message.
-    Always includes a text block. Adds an image block if available.
+    Construct the content blocks for the Claude user message.
+
+    Block order (Claude attends to earlier blocks first):
+      [0]   screenshot image block    — always included when available
+      [1+]  large crop image blocks   — one per large embedded image
+      [N]   text block                — page number + raw text + instruction
+
+    This matches the ## Image inputs section in SYSTEM_PROMPT:
+      first image  = screenshot  → use for context
+      later images = crops       → use for detail
     """
     page_number = page_data["page_number"]
     raw_text = page_data.get("raw_text", "").strip()
@@ -208,19 +265,19 @@ def _build_user_message(page_data: dict) -> list[dict]:
 
     content: list[dict] = []
 
-    # Image block first — Claude attends to images before text
-    image_path = _pick_image_path(page_data)
-    if image_path and image_path.exists():
-        encoded = _encode_image(image_path)
-        if encoded:
-            content.append({
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": "image/png",
-                    "data": encoded,
-                },
-            })
+    # Add one image block per path — screenshot first, then large crops
+    for image_path in _gather_images(page_data):
+        if image_path.exists():
+            encoded = _encode_image(image_path)
+            if encoded:
+                content.append({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": encoded,
+                    },
+                })
 
     content.append(text_block)
     return content
@@ -297,7 +354,7 @@ def structure_page(page_data: dict) -> StructuredPage:
     - Any other API error → retry once after 3s
     - Exhausted retries → return parse_failed=True with safe defaults
     """
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    client = _get_client()
     page_number = page_data["page_number"]
     user_content = _build_user_message(page_data)
 
