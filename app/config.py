@@ -78,6 +78,22 @@ RERANK_TOP_N: int = _env_int("RERANK_TOP_N", default=20)
 # See docs/agent-refactor-plan.md §6 and §12 Phase 2.
 DATA_LAYER_ENABLED: bool = _env_bool("DATA_LAYER_ENABLED", default=False)
 
+# ── Agent orchestrator (Phase 3 of agent refactor) ───────────────────────────
+# Master switch for the Plan → Retrieve → Respond loop.  When False, sessions.py
+# runs the legacy answerer path unchanged.  See docs/agent-refactor-plan.md §§2,
+# 12 Phase 3.
+#
+# Mode semantics:
+#   shadow   — Planner runs and logs its Plan alongside the legacy path; legacy
+#              answer is still served.  Zero user-visible change.
+#   enforce  — Orchestrator's Response replaces the legacy answer when the
+#              Planner's confidence is >= AGENT_ENFORCE_MIN_CONFIDENCE; otherwise
+#              legacy is served.  Safe default during rollout.
+AGENT_ORCHESTRATOR_ENABLED: bool = _env_bool("AGENT_ORCHESTRATOR_ENABLED", default=False)
+AGENT_ORCHESTRATOR_MODE: str = os.environ.get("AGENT_ORCHESTRATOR_MODE", "shadow").strip().lower()
+# Minimum Planner confidence to accept the orchestrator's answer in enforce mode.
+AGENT_ENFORCE_MIN_CONFIDENCE: float = float(os.environ.get("AGENT_ENFORCE_MIN_CONFIDENCE", "0.6"))
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

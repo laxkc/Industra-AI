@@ -423,6 +423,45 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
         except Exception as exc:
             _qlog.error("Artifact generation failed (non-blocking): %s", exc)
 
+    # ── 4a. Phase 3 agent orchestrator (opt-in via AGENT_ORCHESTRATOR_ENABLED) ─
+    # Runs in shadow mode by default: the orchestrator's Plan + Response are
+    # logged alongside the legacy answer but the user-visible payload is
+    # unchanged.  Flip AGENT_ORCHESTRATOR_MODE=enforce to let high-confidence
+    # orchestrator answers replace the legacy one.  See docs/agent-refactor-plan.md
+    # §§2.2, 12 Phase 3 and app/agents/shim.py for the override rules.
+    try:
+        from app.agents.shim import maybe_override
+        _primary_doc_id = body.document_ids[0] if body.document_ids else ""
+        _legacy_artifact_dict = artifact_obj.model_dump() if artifact_obj else None
+        _shim_result = maybe_override(
+            question=question,
+            document_id=_primary_doc_id,
+            legacy_answer_obj=answer_obj,
+            legacy_artifact=_legacy_artifact_dict,
+        )
+        if _shim_result.source == "orchestrator":
+            # Override only when the shim's own rules allow (enforce mode + high
+            # confidence + non-fallback response).
+            answer_obj.answer = _shim_result.answer_text
+            answer_obj.pages_cited = _shim_result.pages_cited
+            answer_obj.sections_cited = _shim_result.sections_cited
+            answer_obj.confidence = _shim_result.confidence
+            if _shim_result.artifact:
+                artifact_obj = ArtifactSchema(
+                    artifact_type=_shim_result.artifact.get("artifact_type", "text"),
+                    content=_shim_result.artifact.get("content", ""),
+                    title=_shim_result.artifact.get("title", ""),
+                )
+        if _shim_result.orchestrator_plan:
+            _qlog.info(
+                "Agent orchestrator ran (source=%s, plan.intent=%s, plan.confidence=%.2f)",
+                _shim_result.source,
+                _shim_result.orchestrator_plan.get("intent"),
+                float(_shim_result.orchestrator_plan.get("confidence", 0.0)),
+            )
+    except Exception as exc:  # pragma: no cover — defensive
+        _qlog.error("Agent shim failed (non-blocking): %s", exc)
+
     # Filter image_paths based on artifact type:
     #   calculator / configurator → visuals are the artifact, suppress raw images
     #   diagram artifact exists   → prefer artifact, suppress raw images
