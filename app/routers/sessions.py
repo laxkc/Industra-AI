@@ -850,11 +850,15 @@ async def orchestrator_stream_query(
                 c.section for c in (result.response.citations if result.response else [])
                 if c.section
             })
+            # Phase 4 of docs/web-refactor-plan.md: persist the typed
+            # artifact payload as-is (JSONB) instead of JSON-stringifying
+            # it inside ``content``.  Frontend ArtifactRouter dispatches
+            # on ``artifact_type`` and consumes the typed dict directly.
             artifact_payload = None
             if result.response and result.response.artifact_payload is not None:
                 artifact_payload = {
                     "artifact_type": result.plan.output_type.value,
-                    "content":       _json_s.dumps(result.response.artifact_payload, default=str),
+                    "content":       result.response.artifact_payload,
                     "title":         f"{result.plan.intent.value.title()} — {result.plan.output_type.value}",
                 }
 

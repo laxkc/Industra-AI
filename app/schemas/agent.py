@@ -178,11 +178,19 @@ class Evidence:
 
 @dataclass
 class Citation:
-    """One page + section reference inside a Response."""
+    """One page + section reference inside a Response.
+
+    ``document_id`` is the manual the page belongs to.  Populated by the
+    orchestrator at emit time (Phase 5 of docs/web-refactor-plan.md) so the
+    frontend PageViewer can resolve ``/api/assets/documents/{document_id}/
+    images/page_{page}_screenshot.png`` without needing a separate lookup.
+    Kept optional for backward compatibility with historical rows.
+    """
     page: int
     section: str
     chunk_id: str | None = None
     source_tool: str = "retrieve_chunks"
+    document_id: str | None = None
 
 
 @dataclass

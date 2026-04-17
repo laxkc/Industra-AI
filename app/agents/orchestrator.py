@@ -121,14 +121,53 @@ def _evidence_event_payload(evidence: Evidence) -> dict:
     }
 
 
-def _response_event_payload(response: Response) -> dict:
-    return {
+def _response_event_payload(
+    response: Response,
+    *,
+    plan: Plan | None = None,
+    document_id: str | None = None,
+) -> dict:
+    """
+    Build the SSE artifact / token event payload.
+
+    Phase 4 of docs/web-refactor-plan.md: when the response carries an
+    ``artifact_payload``, embed the typed AgentArtifact under
+    ``payload.artifact`` so the frontend can dispatch on artifact_type
+    without a JSON.parse round-trip.
+
+    Phase 5 of docs/web-refactor-plan.md: every citation is tagged with
+    ``document_id`` so the frontend PageViewer can resolve the page PNG
+    without a separate lookup.  The turn-level ``document_id`` passed by
+    the orchestrator is used as the fallback when a citation was built
+    without one.
+
+    When no artifact payload is present the summary fields stand alone —
+    matches the prior shape so older clients continue to render.
+    """
+    out: dict = {
         "confidence_band": response.confidence_band,
         "pages_cited":     sorted({c.page for c in response.citations}),
+        "citations": [
+            {
+                "page":        c.page,
+                "section":     c.section,
+                "chunk_id":    c.chunk_id,
+                "source_tool": c.source_tool,
+                "document_id": c.document_id or document_id,
+            }
+            for c in response.citations
+        ],
         "unresolved":      list(response.unresolved),
         "has_artifact":    response.artifact_payload is not None,
         "skill_used":      response.skill_used,
     }
+    if response.artifact_payload is not None and plan is not None:
+        out["artifact"] = {
+            "artifact_type": plan.output_type.value,
+            "title":         f"{plan.intent.value.title()} — {plan.output_type.value}",
+            "content":       response.artifact_payload,
+        }
+    return out
 
 
 def _verdict_event_payload(v: Verification, *, budget: _budget.BudgetReport) -> dict:
@@ -349,7 +388,7 @@ def run_turn(
 
     assert response is not None  # satisfy type checker — the loop always sets it
     _emit(events, EventType.ARTIFACT if response.artifact_payload else EventType.TOKEN,
-          _response_event_payload(response))
+          _response_event_payload(response, plan=plan, document_id=document_id))
     _emit(events, EventType.DONE, {"budget": report.to_dict()})
 
     return TurnResult(
