@@ -94,6 +94,35 @@ AGENT_ORCHESTRATOR_MODE: str = os.environ.get("AGENT_ORCHESTRATOR_MODE", "shadow
 # Minimum Planner confidence to accept the orchestrator's answer in enforce mode.
 AGENT_ENFORCE_MIN_CONFIDENCE: float = float(os.environ.get("AGENT_ENFORCE_MIN_CONFIDENCE", "0.6"))
 
+# ── Verifier + caches + circuit breaker (Phase 4 of agent refactor) ──────────
+# See docs/agent-refactor-plan.md §§7.3, 8, 9.
+#
+# Verifier
+VERIFIER_ENABLED:    bool = _env_bool("VERIFIER_ENABLED", default=False)
+VERIFIER_TIMEOUT_MS: int  = _env_int("VERIFIER_TIMEOUT_MS", default=500)
+VERIFIER_MAX_REDOS:  int  = _env_int("VERIFIER_MAX_REDOS", default=1)
+# When the Verifier has to fall back (timeout / unavailable), downgrade the
+# Response's confidence_band to this value.
+VERIFIER_UNAVAILABLE_CONFIDENCE: str = os.environ.get(
+    "VERIFIER_UNAVAILABLE_CONFIDENCE", "low"
+).strip().lower()
+
+# Caches
+AGENT_CACHE_ENABLED:  bool = _env_bool("AGENT_CACHE_ENABLED", default=False)
+CACHE_INTENT_TTL:     int  = _env_int("CACHE_INTENT_TTL",    default=3600)    # 1 h
+CACHE_RETRIEVAL_TTL:  int  = _env_int("CACHE_RETRIEVAL_TTL",  default=300)    # 5 min
+CACHE_RERANK_TTL:     int  = _env_int("CACHE_RERANK_TTL",     default=900)    # 15 min
+CACHE_VERDICT_TTL:    int  = _env_int("CACHE_VERDICT_TTL",    default=86400)  # 24 h
+
+# Circuit breaker (§8.3)
+CIRCUIT_BREAKER_ENABLED:     bool = _env_bool("CIRCUIT_BREAKER_ENABLED", default=True)
+CIRCUIT_BREAKER_BLOCKS:      int  = _env_int("CIRCUIT_BREAKER_BLOCKS",  default=3)
+CIRCUIT_BREAKER_WINDOW_SEC:  int  = _env_int("CIRCUIT_BREAKER_WINDOW_SEC", default=600)  # 10 min
+
+# Degradation policy (§9.4) — stage-level soft cap ratio. Stages that
+# exceed stage_budget * this factor trigger a graceful downgrade.
+DEGRADE_FACTOR: float = float(os.environ.get("DEGRADE_FACTOR", "1.5"))
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

@@ -203,7 +203,7 @@ def _parse_tool_output(raw: dict, skill_filename: str) -> Response | None:
 
 # ── Public entry point ──────────────────────────────────────────────────────
 
-def respond(plan: Plan, evidence: Evidence) -> Response:
+def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Response:
     """
     Produce a :class:`Response` for ``plan`` given ``evidence``.
 
@@ -212,11 +212,20 @@ def respond(plan: Plan, evidence: Evidence) -> Response:
     consecutive parse/call failures we return :func:`fallback_response`
     citing whatever chunks we have, so the Orchestrator always has
     something to stream.
+
+    ``hint`` is an optional string the Verifier produces on a REDO
+    verdict (§8.2).  When set, it is appended to the user message so
+    Claude can correct ungrounded / paraphrased content without losing
+    the original evidence.
     """
     skill = _skills.get_skill(plan.skill) or _skills.default_skill()
     system_prompt = _skills.render_system_prompt(skill)
 
     user_message = render_evidence_block(evidence, plan.raw_question or "")
+    if hint:
+        user_message = (
+            f"{user_message}\n\nVERIFIER HINT (address before submitting):\n{hint}"
+        )
 
     # First attempt
     raw = _llm.call_tool_use(

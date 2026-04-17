@@ -48,7 +48,8 @@ class AgentShimResult:
     artifact: dict[str, Any] | None     # passthrough to Artifact schema
     orchestrator_plan: dict | None      # for logging / session_queries.plan_json
     orchestrator_response: dict | None  # for logging / session_queries.response_json
-    source: str                         # "legacy" | "orchestrator"
+    orchestrator_verdict: dict | None = None  # Phase 4 — verifier output
+    source: str = "legacy"              # "legacy" | "orchestrator" | "verifier_block"
 
 
 def _legacy_shim(
@@ -57,6 +58,7 @@ def _legacy_shim(
     orchestrator_plan: dict | None,
     orchestrator_response: dict | None,
     source: str,
+    orchestrator_verdict: dict | None = None,
 ) -> AgentShimResult:
     return AgentShimResult(
         answer_text=legacy_answer_obj.answer,
@@ -66,6 +68,7 @@ def _legacy_shim(
         artifact=legacy_artifact,
         orchestrator_plan=orchestrator_plan,
         orchestrator_response=orchestrator_response,
+        orchestrator_verdict=orchestrator_verdict,
         source=source,
     )
 
@@ -75,9 +78,18 @@ def _orchestrator_shim(
     plan: Plan,
     legacy_artifact: dict | None,
 ) -> AgentShimResult:
+    return _orchestrator_shim_with_verdict(response, plan, legacy_artifact, None)
+
+
+def _orchestrator_shim_with_verdict(
+    response: AgentResponse,
+    plan: Plan,
+    legacy_artifact: dict | None,
+    verdict_dict: dict | None,
+) -> AgentShimResult:
     # Build artifact dict compatible with the existing Artifact schema.
-    # Artifact renderer wiring lives in Phase 4; for Phase 3 we just pass
-    # through the orchestrator's artifact_payload if it matches an enum type.
+    # Artifact renderer wiring lives in Phase 5 frontend; for Phase 3/4 we
+    # pass the orchestrator's artifact_payload as JSON content.
     artifact_dict: dict | None = legacy_artifact
     if response.artifact_payload is not None:
         artifact_dict = {
@@ -94,6 +106,7 @@ def _orchestrator_shim(
         artifact=artifact_dict,
         orchestrator_plan=plan.to_dict(),
         orchestrator_response=response.to_dict(),
+        orchestrator_verdict=verdict_dict,
         source="orchestrator",
     )
 
@@ -139,14 +152,36 @@ def maybe_override(
 
     plan_dict = result.plan.to_dict()
     resp_dict = result.response.to_dict() if result.response is not None else None
+    verdict_dict = result.verification.to_dict() if result.verification is not None else None
 
     mode = cfg.AGENT_ORCHESTRATOR_MODE or "shadow"
+
+    # Phase 4: Verifier BLOCK always overrides the legacy answer — safety
+    # takes precedence over mode configuration.  The safety-only response
+    # built by the orchestrator contains only verbatim callouts, so it is
+    # safe to serve even when enforce mode is off.
+    if result.response is not None and result.response.skill_used == "verifier_block":
+        return AgentShimResult(
+            answer_text=result.response.answer_text,
+            pages_cited=sorted({c.page for c in result.response.citations}),
+            sections_cited=sorted({c.section for c in result.response.citations if c.section}),
+            confidence=result.response.confidence_band,
+            artifact=None,  # BLOCK never carries a custom artifact
+            orchestrator_plan=plan_dict,
+            orchestrator_response=resp_dict,
+            orchestrator_verdict=verdict_dict,
+            source="verifier_block",
+        )
+
     if mode == "shadow" or result.response is None:
-        # Shadow: orchestrator ran, its Plan + Response are logged below, but
-        # the legacy pipeline still serves the user-visible answer.
-        # Clarifications are also treated as shadow in Phase 3 — Phase 4's UI
-        # component renders them as first-class.
-        return _legacy_shim(legacy_answer_obj, legacy_artifact, plan_dict, resp_dict, "legacy")
+        # Shadow: orchestrator ran, its Plan + Response + Verdict are logged
+        # below, but the legacy pipeline still serves the user-visible answer.
+        # Clarifications are also treated as shadow in Phase 3/4 — the UI
+        # component renders them as first-class when the frontend lands.
+        return _legacy_shim(
+            legacy_answer_obj, legacy_artifact, plan_dict, resp_dict,
+            "legacy", orchestrator_verdict=verdict_dict,
+        )
 
     # Enforce
     if result.plan.confidence < cfg.AGENT_ENFORCE_MIN_CONFIDENCE:
@@ -154,10 +189,18 @@ def maybe_override(
             "Orchestrator plan confidence %.2f below threshold %.2f — keeping legacy.",
             result.plan.confidence, cfg.AGENT_ENFORCE_MIN_CONFIDENCE,
         )
-        return _legacy_shim(legacy_answer_obj, legacy_artifact, plan_dict, resp_dict, "legacy")
+        return _legacy_shim(
+            legacy_answer_obj, legacy_artifact, plan_dict, resp_dict,
+            "legacy", orchestrator_verdict=verdict_dict,
+        )
 
     if result.response.skill_used == "fallback":
         logger.info("Orchestrator hit its safe fallback — keeping legacy answer.")
-        return _legacy_shim(legacy_answer_obj, legacy_artifact, plan_dict, resp_dict, "legacy")
+        return _legacy_shim(
+            legacy_answer_obj, legacy_artifact, plan_dict, resp_dict,
+            "legacy", orchestrator_verdict=verdict_dict,
+        )
 
-    return _orchestrator_shim(result.response, result.plan, legacy_artifact)
+    return _orchestrator_shim_with_verdict(
+        result.response, result.plan, legacy_artifact, verdict_dict,
+    )

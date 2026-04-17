@@ -61,8 +61,28 @@ class EventType(str, Enum):
     ARTIFACT      = "artifact"
     CLARIFICATION = "clarification"
     VERDICT       = "verdict"
+    REDO          = "redo"
+    BLOCK         = "block"
     DONE          = "done"
     ERROR         = "error"
+
+
+class VerdictAction(str, Enum):
+    """
+    Verifier decision (§7.3 of the refactor plan).
+
+    * ACCEPT   — response is grounded and safety-ok; serve as-is.
+    * REDO     — ungrounded spans detected; Orchestrator re-runs the
+                 Responder once with a hint describing the ungrounded spans.
+    * CLARIFY  — evidence is insufficient or the question is ambiguous
+                 after retrieval; emit a ClarificationCard.
+    * BLOCK    — safety check failed; suppress the draft answer and serve
+                 a safety-only response built from the Verifier's evidence.
+    """
+    ACCEPT  = "accept"
+    REDO    = "redo"
+    CLARIFY = "clarify"
+    BLOCK   = "block"
 
 
 # ── Plan ────────────────────────────────────────────────────────────────────
@@ -186,6 +206,49 @@ class Response:
             "unresolved":       list(self.unresolved),
             "skill_used":       self.skill_used,
         }
+
+
+# ── Verification ────────────────────────────────────────────────────────────
+
+@dataclass
+class Verification:
+    """Verifier output (Prompt C)."""
+    action: VerdictAction
+    grounded: bool
+    safety_ok: bool
+    ungrounded_spans: list[str] = field(default_factory=list)
+    missing_safety_notes: list[str] = field(default_factory=list)
+    reason: str = ""
+    source: str = "rule"            # "rule" | "llm" | "fallback" | "timeout"
+    latency_ms: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "action":                self.action.value,
+            "grounded":              bool(self.grounded),
+            "safety_ok":             bool(self.safety_ok),
+            "ungrounded_spans":      list(self.ungrounded_spans),
+            "missing_safety_notes":  list(self.missing_safety_notes),
+            "reason":                self.reason,
+            "source":                self.source,
+            "latency_ms":            int(self.latency_ms),
+        }
+
+
+def verifier_unavailable(reason: str = "timeout") -> Verification:
+    """Safe default when the Verifier can't run (timeout, no API, disabled).
+
+    Per §8.1: ``Verifier unavailable → serve response with confidence_band=low
+    + banner "answer not independently verified"``.  The Orchestrator maps
+    this to an ACCEPT verdict but downgrades confidence in the Response.
+    """
+    return Verification(
+        action=VerdictAction.ACCEPT,
+        grounded=True,
+        safety_ok=True,
+        reason=f"verifier_unavailable:{reason}",
+        source="fallback",
+    )
 
 
 # ── FinalEvent (SSE) ────────────────────────────────────────────────────────
