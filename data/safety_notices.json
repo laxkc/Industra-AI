@@ -1,0 +1,228 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Verbatim safety callouts and hazard-specific rules from the Vulcan OmniPro 220 owner's manual. Every entry quotes the manual exactly (`text_verbatim`) and cites the source page. Tools MUST quote `text_verbatim` unchanged — paraphrasing a safety notice is a grounding violation (see Verifier rules, refactor plan §8.1).",
+    "schema": {
+      "key":              "string — stable lookup key (snake_case)",
+      "scenario":         "string — short human-readable topic",
+      "severity":         "'note' | 'caution' | 'warning' | 'danger'",
+      "text_verbatim":    "string — the exact callout or rule text as printed",
+      "source_page":      "integer",
+      "source_section":   "string",
+      "source_doc":       "string"
+    },
+    "last_updated": "2026-04-16"
+  },
+
+  "_house_rules": [
+    "Never paraphrase a safety_notice. Quote text_verbatim unchanged.",
+    "A text_verbatim entry that drops the WARNING:/DANGER:/CAUTION: prefix is a validation failure — the prefix is part of the quote.",
+    "If the same rule appears on multiple pages (e.g. a reminder), pick the earliest full-prose occurrence as canonical and list duplicates under `cross_references`."
+  ],
+
+  "symbol_definitions": [
+    {
+      "key": "danger_symbol_definition",
+      "scenario": "What the DANGER symbol means",
+      "severity": "note",
+      "text_verbatim": "Indicates a hazardous situation which, if not avoided, will result in death or serious injury.",
+      "source_page": 2,
+      "source_section": "Warning Symbols and Definitions",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "warning_symbol_definition",
+      "scenario": "What the WARNING symbol means",
+      "severity": "note",
+      "text_verbatim": "Indicates a hazardous situation which, if not avoided, could result in death or serious injury.",
+      "source_page": 2,
+      "source_section": "Warning Symbols and Definitions",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "caution_symbol_definition",
+      "scenario": "What the CAUTION symbol means",
+      "severity": "note",
+      "text_verbatim": "Indicates a hazardous situation which, if not avoided, could result in minor or moderate injury.",
+      "source_page": 2,
+      "source_section": "Warning Symbols and Definitions",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "notice_symbol_definition",
+      "scenario": "What the NOTICE symbol means",
+      "severity": "note",
+      "text_verbatim": "Addresses practices not related to personal injury.",
+      "source_page": 2,
+      "source_section": "Warning Symbols and Definitions",
+      "source_doc": "owner-manual"
+    }
+  ],
+
+  "hazards": [
+    {
+      "key": "fume_inhalation",
+      "scenario": "Welding and plasma cutting produce toxic fumes",
+      "severity": "warning",
+      "text_verbatim": "INHALATION HAZARD: Welding and plasma cutting produce toxic fumes. Exposure to welding or cutting exhaust fumes can increase the risk of developing certain cancers, such as cancer of the larynx and lung cancer. Use natural or forced air ventilation and wear a respirator approved by NIOSH to protect against the fumes produced to reduce the risk of developing the above illnesses.",
+      "source_page": 3,
+      "source_section": "Fume and Gas Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "fume_linked_conditions",
+      "scenario": "Diseases linked to welding fume exposure",
+      "severity": "warning",
+      "text_verbatim": "Some diseases that may be linked to exposure to welding or plasma cutting exhaust fumes are: Early onset of Parkinson's Disease; Heart disease; Ulcers; Damage to the reproductive organs; Inflammation of the small intestine or stomach; Kidney damage; Respiratory diseases such as emphysema, bronchitis, or pneumonia.",
+      "source_page": 3,
+      "source_section": "Fume and Gas Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "arc_ray_eye",
+      "scenario": "Arc rays can burn skin and injure eyes",
+      "severity": "warning",
+      "text_verbatim": "ARC RAYS can injure eyes and burn skin. Wear ANSI-approved welding eye protection featuring at least a number 10 shade lens rating.",
+      "source_page": 3,
+      "source_section": "Arc Ray Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "electric_shock",
+      "scenario": "Electric shock can kill",
+      "severity": "danger",
+      "text_verbatim": "ELECTRIC SHOCK can kill. Turn off, disconnect power, and discharge electrode to ground before setting down torch/electrode holder and before service. Do not touch energized electrical parts.",
+      "source_page": 4,
+      "source_section": "Electrical Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "no_outdoor_use",
+      "scenario": "Outdoor use prohibited",
+      "severity": "warning",
+      "text_verbatim": "Do not use outdoors.",
+      "source_page": 4,
+      "source_section": "Electrical Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "no_wet_conditions",
+      "scenario": "No use in rain or wet conditions",
+      "severity": "warning",
+      "text_verbatim": "Do not expose welders to rain or wet conditions. Water entering a welder will increase the risk of electric shock.",
+      "source_page": 4,
+      "source_section": "Electrical Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "pacemaker",
+      "scenario": "Users with pacemakers must consult their physician",
+      "severity": "warning",
+      "text_verbatim": "People with pacemakers should consult their physician(s) before use. Electromagnetic fields in close proximity to heart pacemaker could cause pacemaker interference or pacemaker failure.",
+      "source_page": 4,
+      "source_section": "Electrical Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "combustibles_clearance",
+      "scenario": "Minimum clearance from combustible materials",
+      "severity": "warning",
+      "text_verbatim": "ARC and slag can cause fire. Remove or make safe all combustible materials for a radius of 35 feet (10 meters) around the work area.",
+      "source_page": 4,
+      "source_section": "Fire Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "fire_extinguisher",
+      "scenario": "Type of fire extinguisher required near work area",
+      "severity": "warning",
+      "text_verbatim": "Keep an ABC-type fire extinguisher nearby when welding.",
+      "source_page": 4,
+      "source_section": "Fire Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "grounding_check",
+      "scenario": "Grounding connection must be verified by a qualified electrician",
+      "severity": "danger",
+      "text_verbatim": "TO PREVENT ELECTRIC SHOCK AND DEATH FROM INCORRECT GROUNDING WIRE CONNECTION: Check with a qualified electrician if you are in doubt as to whether the outlet is properly grounded. Do not use the welder if the power cord or plug is damaged. If damaged, have it repaired by a service facility before use.",
+      "source_page": 6,
+      "source_section": "Grounding",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "no_extension_cord",
+      "scenario": "Extension cords are not allowed",
+      "severity": "warning",
+      "text_verbatim": "Do not use an extension cord on this welder.",
+      "source_page": 6,
+      "source_section": "Extension Cords",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "no_pipe_thawing",
+      "scenario": "Do not use welder for pipe thawing",
+      "severity": "warning",
+      "text_verbatim": "Do not use the welder for pipe thawing.",
+      "source_page": 5,
+      "source_section": "Welder Use and Care",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "tig_gas_asphyxiation",
+      "scenario": "Asphyxiation risk from TIG/MIG shielding gas",
+      "severity": "danger",
+      "text_verbatim": "TO PREVENT DEATH FROM ASPHYXIATION: Do not open gas without proper ventilation. Fix gas leaks immediately. Shielding gas can displace air and cause rapid loss of consciousness and death. Shielding gas without carbon dioxide can be even more hazardous because asphyxiation can start without feeling shortness of breath.",
+      "source_page": 30,
+      "source_section": "TIG Welding",
+      "source_doc": "owner-manual",
+      "cross_references": [{"source_page": 21, "source_section": "Gas Shielded, Solid-core Wire Only"}]
+    },
+    {
+      "key": "tig_torch_handling",
+      "scenario": "TIG torch handling safety",
+      "severity": "danger",
+      "text_verbatim": "TO PREVENT SERIOUS INJURY AND DEATH: Do not weld without grounding clamp. When the operator is not holding the torch, it must be sitting on a nonconductive, nonflammable surface. Only hold TIG Rod with an electrically insulated welding glove.",
+      "source_page": 30,
+      "source_section": "TIG Welding",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "wire_feed_energized_parts",
+      "scenario": "Wire feed mechanism is at welding voltage",
+      "severity": "danger",
+      "text_verbatim": "DANGER: PARTS MAY BE AT WELDING VOLTAGE. TO PREVENT ELECTRIC SHOCK AND DEATH: Keep hands away from Wire Feed mechanism. Close door before plugging in, unless using Cold Wire Feed to feed wire through to gun. Do not touch Trigger while feeding wire through to gun.",
+      "source_page": 16,
+      "source_section": "Wire Feed — Safety",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "wingnut_too_loose",
+      "scenario": "Wingnut too loose on wire spool",
+      "severity": "caution",
+      "text_verbatim": "If the Wire Spool can spin freely, the Wingnut is too loose. This will cause the welding wire to unravel and unspool, which can cause tangling and feeding problems.",
+      "source_page": 11,
+      "source_section": "Wire Spool Setup",
+      "source_doc": "owner-manual"
+    },
+    {
+      "key": "overheat_behavior",
+      "scenario": "What happens when the welder overheats",
+      "severity": "caution",
+      "text_verbatim": "When the Welder overheats, it automatically shuts down and a warning screen appears in the LCD Display window. Rest the MIG Gun on an electrically non-conductive, heat-proof surface, such as a concrete slab, away from the ground clamp. Allow the Welder to cool with the Power Switch on, so that the internal Fan will help cool the Welder. When normal operation resumes, use shorter welding periods and longer rest periods to help prevent needless wear.",
+      "source_page": 23,
+      "source_section": "Duty Cycle",
+      "source_doc": "owner-manual",
+      "cross_references": [{"source_page": 19, "source_section": "Duty Cycle (Duration of Use)"}]
+    },
+    {
+      "key": "hot_weld_warning",
+      "scenario": "Freshly welded metal is hot",
+      "severity": "caution",
+      "text_verbatim": "CAUTION! Weld will be hot, do not touch.",
+      "source_page": 23,
+      "source_section": "Basic Wire Welding Technique",
+      "source_doc": "owner-manual"
+    }
+  ]
+}

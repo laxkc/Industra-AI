@@ -57,6 +57,9 @@ on page 12").
 5. Cite every page number and section heading that directly supports your answer.
 6. Never paraphrase safety warnings — quote them verbatim.
 7. If the answer spans multiple steps, present them in the exact order given in the manual.
+8. If a ``DATA_LAYER_HITS`` section appears at the top of the context, it contains authoritative \
+numeric / polarity / troubleshooting / safety rows extracted directly from specific manual pages. \
+Quote those values verbatim, cite the listed ``pages``, and never substitute different numbers.
 """
 
 # ── Structured-output tool ────────────────────────────────────────────────────
@@ -138,9 +141,52 @@ _FALLBACK = Answer(
 
 # ── Core function ─────────────────────────────────────────────────────────────
 
+def _build_user_message(question: str, context: Context) -> tuple[str, "DataLayerBlock | None"]:
+    """
+    Build the user-message string for Claude and optionally prepend a
+    ``DATA_LAYER_HITS`` block when DATA_LAYER_ENABLED is set and the rule
+    router matches the question.
+
+    Returns (message, data_block).  The second element lets the caller
+    merge ``pages_cited`` back into the final Answer.
+    """
+    from app import config as _cfg  # local import — avoids circular init
+
+    data_block = None
+    if _cfg.DATA_LAYER_ENABLED:
+        try:
+            from app.services.data_layer_router import route as _route
+            data_block = _route(question)
+        except Exception:  # pragma: no cover — defensive
+            logger.exception("Data-layer router raised; continuing without it.")
+            data_block = None
+
+    header = f"CONTEXT FROM THE VULCAN OMNIPRO 220 MANUAL:\n{'─' * 60}\n"
+    prelude = ""
+    if data_block and data_block.rendered_text:
+        prelude = (
+            "DATA_LAYER_HITS (prefer these authoritative values over free-text context below):\n"
+            f"{data_block.rendered_text}\n"
+            f"{'─' * 60}\n"
+        )
+    user_message = (
+        f"{prelude}"
+        f"{header}"
+        f"{context.text}\n"
+        f"{'─' * 60}\n\n"
+        f"QUESTION: {question}"
+    )
+    return user_message, data_block
+
+
 def answer_question(question: str, context: Context) -> Answer:
     """
     Send the question + context to Claude and return a structured Answer.
+
+    When ``config.DATA_LAYER_ENABLED`` is True, the deterministic data-layer
+    router runs first and prepends a ``DATA_LAYER_HITS`` block to the
+    Claude prompt.  The answerer's system prompt instructs Claude to quote
+    those values verbatim instead of inventing alternatives.
 
     If the context is empty or the API call fails, a low-confidence fallback
     answer is returned rather than raising an exception — the endpoint should
@@ -152,13 +198,7 @@ def answer_question(question: str, context: Context) -> Answer:
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
-    user_message = (
-        f"CONTEXT FROM THE VULCAN OMNIPRO 220 MANUAL:\n"
-        f"{'─' * 60}\n"
-        f"{context.text}\n"
-        f"{'─' * 60}\n\n"
-        f"QUESTION: {question}"
-    )
+    user_message, data_block = _build_user_message(question, context)
 
     # Retry up to 3 times with exponential backoff for rate-limit errors
     import time
@@ -211,10 +251,26 @@ def answer_question(question: str, context: Context) -> Answer:
                 )
         return _FALLBACK
 
+    pages_cited = list(tool_input.get("pages_cited", []))
+    sections_cited = list(tool_input.get("sections_cited", []))
+
+    # Merge deterministic-data pages/sections so Answer.pages_cited is a union of
+    # Claude's own citations and the authoritative rows fed in via the pre-step.
+    if data_block and data_block.has_hits():
+        for r in data_block.tool_results:
+            if not r.is_hit() or not r.provenance:
+                continue
+            for p in r.provenance.source_pages:
+                if p not in pages_cited:
+                    pages_cited.append(p)
+            for s in r.provenance.source_sections:
+                if s not in sections_cited:
+                    sections_cited.append(s)
+
     return Answer(
         answer=tool_input.get("answer", _FALLBACK.answer),
-        pages_cited=tool_input.get("pages_cited", []),
-        sections_cited=tool_input.get("sections_cited", []),
+        pages_cited=pages_cited,
+        sections_cited=sections_cited,
         has_diagrams=tool_input.get("has_diagrams", False),
         confidence=tool_input.get("confidence", "low"),
         image_paths=context.image_paths if context.image_paths else [],

@@ -1,0 +1,223 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Row-level troubleshooting index for Vulcan OmniPro 220 (item 57812). Every entry maps a normalised symptom key to a structured list of (cause, solution) pairs extracted verbatim from the owner's manual troubleshooting matrices on pages 37, 42–44. Downstream tools should return these rows as-is and must cite source_page on every use.",
+    "schema": {
+      "key":            "string — snake_case normalised symptom key",
+      "symptom":        "string — human-readable problem statement",
+      "process_scope":  "['MIG' | 'FCAW' | 'TIG' | 'Stick' | 'All']",
+      "rows":           "[{ cause: string, solution: string }]",
+      "cross_references": "[{source_page, source_section}]",
+      "source_page":    "integer",
+      "source_section": "string",
+      "source_doc":     "string"
+    },
+    "last_updated": "2026-04-16"
+  },
+
+  "_house_rules": [
+    "Every row is verbatim from the manual's troubleshooting matrix — do not paraphrase causes or solutions.",
+    "When a cause refers to another section (e.g. 'follow step 27 on page 17'), keep that reference intact so the user can jump to the source.",
+    "Entries added by the curator must carry a fresh source_page. Untraceable rows are rejected."
+  ],
+
+  "entries": {
+
+    "porosity": {
+      "key": "porosity",
+      "symptom": "Small cavities or holes in the bead (porosity) in a wire weld",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Incorrect polarity", "solution": "Check that polarity is set correctly for type of welding."},
+        {"cause": "Insufficient shielding gas (MIG only)", "solution": "Increase flow of gas. Clean nozzle. Maintain proper CTWD."},
+        {"cause": "Incorrect shielding gas (MIG only)", "solution": "Use shielding gas recommended by wire supplier."},
+        {"cause": "Dirty workpiece or welding wire", "solution": "Clean workpiece down to bare metal. Make certain that wire is clean and free from oil, coatings, and other residues."},
+        {"cause": "Inconsistent travel speed", "solution": "Maintain steady travel speed."},
+        {"cause": "CTWD too long", "solution": "Reduce CTWD."}
+      ],
+      "source_page": 37,
+      "source_section": "Wire Weld — Porosity",
+      "source_doc": "owner-manual"
+    },
+
+    "excessive_spatter": {
+      "key": "excessive_spatter",
+      "symptom": "Excessive spatter in a wire weld (fine spatter is normal; grainy or large is a problem)",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Dirty workpiece or welding wire", "solution": "Clean workpiece down to bare metal. Make certain that wire is clean and free from oil, coatings, and other residues."},
+        {"cause": "Incorrect polarity", "solution": "Check that polarity is set correctly for type of welding."},
+        {"cause": "Insufficient shielding gas (MIG only)", "solution": "Increase flow of gas. Clean nozzle. Maintain proper CTWD."},
+        {"cause": "Wire feeding too fast", "solution": "Reduce wire feed speed."},
+        {"cause": "CTWD too long", "solution": "Reduce CTWD."}
+      ],
+      "source_page": 37,
+      "source_section": "Wire Weld — Excessive Spatter",
+      "source_doc": "owner-manual"
+    },
+
+    "crooked_wavy_bead": {
+      "key": "crooked_wavy_bead",
+      "symptom": "Crooked or wavy bead in a wire weld",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Inaccurate welding", "solution": "Use two hands or rest hand on steady surface."},
+        {"cause": "Inconsistent travel speed", "solution": "Maintain steady travel speed."},
+        {"cause": "CTWD too long", "solution": "Reduce CTWD."}
+      ],
+      "source_page": 37,
+      "source_section": "Wire Weld — Crooked/Wavy Bead",
+      "source_doc": "owner-manual"
+    },
+
+    "burn_through": {
+      "key": "burn_through",
+      "symptom": "Burn-through — base material melts away, leaving a hole in the weld",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Workpiece overheating", "solution": "Reduce current and/or wire feed speed."},
+        {"cause": "Travel speed too slow", "solution": "Increase travel speed and ensure that travel speed is kept steady."},
+        {"cause": "Excessive material at weld", "solution": "Reduce wire feed speed."}
+      ],
+      "source_page": 37,
+      "source_section": "Wire Weld — Burn-Through",
+      "source_doc": "owner-manual"
+    },
+
+    "wire_not_feeding": {
+      "key": "wire_not_feeding",
+      "symptom": "Wire Feed Motor runs but wire does not feed properly",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Insufficient wire feed pressure", "solution": "Increase wire feed pressure properly. Follow step 27 on page 17."},
+        {"cause": "Incorrect wire feed roller size", "solution": "Flip roll to correct size. Follow the Feed Roller instructions on page 12."},
+        {"cause": "Damaged MIG Gun, cable, or liner assembly", "solution": "Have a qualified technician inspect these parts and replace as necessary."},
+        {"cause": "Feed Tensioner is too tight", "solution": "Loosen Feed Tensioner so it applies only enough pressure to prevent continued spinning after the Gun Trigger is released."}
+      ],
+      "source_page": 42,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "birds_nest": {
+      "key": "birds_nest",
+      "symptom": "Wire creates a bird's nest during operation",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Excess wire feed pressure", "solution": "Adjust wire feed pressure properly. Follow step 27 on page 17."},
+        {"cause": "Incorrect Contact Tip size", "solution": "Replace with the proper tip for wire used."},
+        {"cause": "MIG Gun Cable Connector not fully inserted into Wire Feed mechanism", "solution": "Insert Gun Cable Connector properly. Follow steps 13 and 14 on page 13."},
+        {"cause": "Damaged liner", "solution": "Have a qualified technician inspect and repair/replace as necessary."}
+      ],
+      "source_page": 42,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "wire_stops_during_welding": {
+      "key": "wire_stops_during_welding",
+      "symptom": "Wire stops feeding during welding",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Gun cable is severely bent and Wire Feed mechanism cannot feed wire", "solution": "Straighten Gun cable."},
+        {"cause": "Gun liner is clogged or worn", "solution": "Check gun liner for obstruction. Replace if necessary."},
+        {"cause": "Gun liner is too small for welding wire being used", "solution": "Check that gun liner is correct size for wire."},
+        {"cause": "Wire is tangled on the spool", "solution": "Check wire for cross winding or tangled spool."},
+        {"cause": "Wire is not making contact with Feed Rollers", "solution": "Check Feed Rollers and ensure correct groove for wire diameter is being used."},
+        {"cause": "Feed Roller is not making enough contact with wire or is crushing flux-cored wire", "solution": "Check Feed Tensioner and ensure it is set properly."}
+      ],
+      "source_page": 42,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "welder_does_not_function_mig": {
+      "key": "welder_does_not_function_mig",
+      "symptom": "Welder Does Not Function When Switched On (MIG / Flux-Cored)",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Tripped thermal protection device", "solution": "If a warning screen appears in the LCD Display window, Welder may have overheated and shut down. Stop and wait with the Power Switch ON for the Welder to cool. The Welder automatically returns to service after cooling off. Reduce duration or frequency of welding periods to help reduce wear on the Welder. Refer to Duty Cycle (Duration of Use) on page 19."},
+        {"cause": "Circuit supplies insufficient input voltage or amperage", "solution": "Verify that the circuit is designed to supply the required input voltage and amperage as detailed on the Specifications table. If a warning screen appears in the LCD Display window, check the input voltage to ensure it is within specified range."},
+        {"cause": "Faulty or improperly connected Trigger", "solution": "Ensure the gun connection is properly seated on machine. Qualified technician must check and secure/replace Trigger."},
+        {"cause": "Machine is in low- or over-voltage protection", "solution": "Check input voltage and ensure it falls within the specified range. If input voltage is correct, press Reset Button on back of machine."},
+        {"cause": "Machine is in the incorrect mode", "solution": "Ensure the correct process has been selected."}
+      ],
+      "source_page": 43,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "lcd_does_not_light": {
+      "key": "lcd_does_not_light",
+      "symptom": "LCD Display does not light when welder is switched on",
+      "process_scope": ["All"],
+      "rows": [
+        {"cause": "Unit is not connected to outlet properly", "solution": "Verify the voltage at the outlet and the connection to the outlet."},
+        {"cause": "Outlet is unpowered", "solution": "Check circuit breaker/GFCI devices; if any are tripped, determine and remedy cause before resetting."},
+        {"cause": "Plug does not have correct rating", "solution": "Make sure installed plug is correct rating. See Specifications on page 7."},
+        {"cause": "Circuit breaker has tripped due to high input amperage", "solution": "Press Reset Button on back of machine to reset circuit breaker."},
+        {"cause": "Input Power Cord is not seated properly", "solution": "Ensure the twist lock input Power Cord is fully secured."}
+      ],
+      "source_page": 43,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "wire_feeds_but_no_arc": {
+      "key": "wire_feeds_but_no_arc",
+      "symptom": "Wire feeds, but arc does not ignite",
+      "process_scope": ["MIG", "FCAW"],
+      "rows": [
+        {"cause": "Improper ground connection", "solution": "Make certain that the workpiece is contacted properly by the Ground Clamp and that the workpiece is properly cleaned near the ground clamp and the welding location."},
+        {"cause": "Improperly sized Contact Tip", "solution": "Verify that Contact Tip is the proper size for welding wire. If needed, replace Contact Tip with proper size and type."},
+        {"cause": "Excessively worn Contact Tip", "solution": "Check that the hole in the tip is not deformed or enlarged. If needed, replace."}
+      ],
+      "source_page": 43,
+      "source_section": "Troubleshooting — MIG / Flux-Cored Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "welder_does_not_function_tig_stick": {
+      "key": "welder_does_not_function_tig_stick",
+      "symptom": "Welder Does Not Function When Switched On (TIG / Stick)",
+      "process_scope": ["TIG", "Stick"],
+      "rows": [
+        {"cause": "Tripped thermal protection device", "solution": "Reduce duration or frequency of welding periods to help reduce wear on the welder. Refer to Duty Cycle (Duration of Use) on page 29."},
+        {"cause": "Faulty or improperly connected Trigger", "solution": "Qualified technician must check and secure/replace Trigger."},
+        {"cause": "Ground Clamp not attached to workpiece", "solution": "Attach Ground Clamp to workpiece."},
+        {"cause": "Shielding Gas not connected", "solution": "Connect shielding gas to Welder."}
+      ],
+      "source_page": 44,
+      "source_section": "Troubleshooting — TIG / Stick Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "weak_arc_strength": {
+      "key": "weak_arc_strength",
+      "symptom": "Weak arc strength during TIG or Stick welding",
+      "process_scope": ["TIG", "Stick"],
+      "rows": [
+        {"cause": "Incorrect line voltage", "solution": "Check the line voltage and, if insufficient, have a licensed electrician remedy the situation."},
+        {"cause": "Improper gauge or length of cord", "solution": "Do not use an extension cord on this Welder. Use only one of the supplied power cords for this Welder or an identical replacement cord."}
+      ],
+      "source_page": 44,
+      "source_section": "Troubleshooting — TIG / Stick Welding",
+      "source_doc": "owner-manual"
+    },
+
+    "welding_arc_not_stable": {
+      "key": "welding_arc_not_stable",
+      "symptom": "Welding arc not stable (TIG / Stick)",
+      "process_scope": ["TIG", "Stick"],
+      "rows": [
+        {"cause": "Loose electrode cable or ground cable", "solution": "Check to ensure that all connections are tight."},
+        {"cause": "Damaged electrode holder or loose connection within electrode holder", "solution": "Have a qualified technician inspect and repair/replace as necessary."},
+        {"cause": "Current setting", "solution": "Make sure setting matches recommended setting on chart."},
+        {"cause": "Shielding gas getting low", "solution": "Replace shielding gas cylinder."}
+      ],
+      "source_page": 44,
+      "source_section": "Troubleshooting — TIG / Stick Welding",
+      "source_doc": "owner-manual"
+    }
+  }
+}

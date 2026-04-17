@@ -1,0 +1,76 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Polarity lookup for Vulcan OmniPro 220 (item 57812). Key is (process, consumable_type). Value is the correct polarity per the owner's manual and the physical cable-plug configuration printed on the specified source_page.",
+    "schema": {
+      "process":            "'MIG' | 'TIG' | 'Stick' | 'FCAW'",
+      "consumable_type":    "string — specific wire/electrode class",
+      "polarity":           "'DCEP' | 'DCEN' | 'AC'",
+      "polarity_long":      "string — expanded human-friendly label",
+      "ground_clamp_socket":"'negative' | 'positive'",
+      "electrode_socket":   "'negative' | 'positive'   — aka wire feed / electrode holder cable",
+      "source_page":        "integer",
+      "source_section":     "string",
+      "source_doc":         "string",
+      "notes":              "string | null"
+    },
+    "last_updated": "2026-04-16"
+  },
+
+  "_house_rules": [
+    "Values come from the physical cable-plug instructions in the manual, not from inferred electrode chemistry.",
+    "For Stick, the manual documents the general DCEP hookup on page 27. Electrode-specific polarity (e.g. some E6013 run AC) is not in scope for this lookup — those queries should fall through to retrieval.",
+    "Never fabricate a consumable_type that does not appear in the manual."
+  ],
+
+  "entries": [
+    {
+      "process": "MIG",
+      "consumable_type": "Solid Core (Gas Shielded)",
+      "polarity": "DCEP",
+      "polarity_long": "Direct Current Electrode Positive",
+      "ground_clamp_socket": "negative",
+      "electrode_socket": "positive",
+      "source_page": 14,
+      "source_section": "Polarity Setup — Solid Core (Gas Shielded)",
+      "source_doc": "owner-manual",
+      "notes": "Plug Ground Clamp Cable into Negative (–) Socket. Plug Wire Feed Power Cable into Positive (+) Socket. Step 17 on page 14."
+    },
+    {
+      "process": "FCAW",
+      "consumable_type": "Flux-Cored (Gasless)",
+      "polarity": "DCEN",
+      "polarity_long": "Direct Current Electrode Negative",
+      "ground_clamp_socket": "positive",
+      "electrode_socket": "negative",
+      "source_page": 13,
+      "source_section": "Polarity Setup — Flux-Cored (Gasless)",
+      "source_doc": "owner-manual",
+      "notes": "Plug Ground Clamp Cable into Positive (+) Socket. Plug Wire Feed Power Cable into Negative (–) Socket."
+    },
+    {
+      "process": "TIG",
+      "consumable_type": "Tungsten Electrode",
+      "polarity": "DCEN",
+      "polarity_long": "Direct Current Electrode Negative",
+      "ground_clamp_socket": "positive",
+      "electrode_socket": "negative",
+      "source_page": 30,
+      "source_section": "TIG Welding — Polarity and Gas Settings",
+      "source_doc": "owner-manual",
+      "notes": "Screen-driven setup on p30; polarity plug positions are displayed on the LCD. Standard TIG polarity on this machine is DCEN."
+    },
+    {
+      "process": "Stick",
+      "consumable_type": "General (per manual hookup)",
+      "polarity": "DCEP",
+      "polarity_long": "Direct Current Electrode Positive",
+      "ground_clamp_socket": "negative",
+      "electrode_socket": "positive",
+      "source_page": 27,
+      "source_section": "Stick Setup — Connect Cables",
+      "source_doc": "owner-manual",
+      "notes": "Step 1: Plug Ground Clamp Cable into Negative Socket. Step 2: Plug Electrode Holder Cable into Positive Socket. Electrode-specific polarity (e.g. E6013 on AC) is not covered by the manual's hookup instructions."
+    }
+  ]
+}

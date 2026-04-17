@@ -73,6 +73,11 @@ EXPANSION_MAX: int = _env_int("EXPANSION_MAX", default=4)  # includes the origin
 RERANK_ENABLED: bool = _env_bool("RERANK_ENABLED", default=False)
 RERANK_TOP_N: int = _env_int("RERANK_TOP_N", default=20)
 
+# ── Deterministic data-layer flag (Phase 2 of agent refactor) ────────────────
+# When True, the answerer runs the tool-based pre-step before calling Claude.
+# See docs/agent-refactor-plan.md §6 and §12 Phase 2.
+DATA_LAYER_ENABLED: bool = _env_bool("DATA_LAYER_ENABLED", default=False)
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

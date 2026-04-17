@@ -1,0 +1,167 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Rated duty-cycle points for Vulcan OmniPro 220 (item 57812). Each entry fixes the machine model + input voltage + process + current, and records the percentage of a 10-minute window the welder can run continuously at that current before thermal cutout.",
+    "schema": {
+      "machine_model":     "string",
+      "item_number":       "string",
+      "process":           "'MIG' | 'TIG' | 'Stick' | 'FCAW'",
+      "input_voltage":     "string  (e.g. '120 VAC', '240 VAC')",
+      "current_amps":      "number  — welding output current in amps",
+      "duty_cycle_percent":"number  — 0..100",
+      "window_minutes":    "number  — standard rating window (10 minutes)",
+      "rest_minutes":      "number  — derived: window_minutes * (1 - duty_cycle_percent/100)",
+      "source_page":       "integer — manual page where this value is printed",
+      "source_section":    "string  — section heading on that page",
+      "source_doc":        "string  — short manual identifier",
+      "notes":             "string | null"
+    },
+    "last_updated": "2026-04-16"
+  },
+
+  "_house_rules": [
+    "Never extrapolate between rated points. Tools must return the exact rated point OR the nearest rated point clearly marked as 'approximate_match=true'.",
+    "Rest minutes are computed from the rating, not from arbitrary math — they match the example on page 19 (4 min welding + 6 min resting for 40% at 100 A).",
+    "Values are verbatim from the OmniPro 220 owner's manual. Any change requires a new source_page citation and a version bump."
+  ],
+
+  "points": [
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "MIG",
+      "input_voltage": "120 VAC",
+      "current_amps": 100,
+      "duty_cycle_percent": 40,
+      "window_minutes": 10,
+      "rest_minutes": 6,
+      "source_page": 19,
+      "source_section": "Duty Cycle (Duration of Use)",
+      "source_doc": "owner-manual",
+      "notes": "Explicit example on p19: welder must rest 6 min after 4 min of welding."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "MIG",
+      "input_voltage": "120 VAC",
+      "current_amps": 75,
+      "duty_cycle_percent": 100,
+      "window_minutes": 10,
+      "rest_minutes": 0,
+      "source_page": 7,
+      "source_section": "Specifications — MIG",
+      "source_doc": "owner-manual",
+      "notes": "100% continuous use at 75 A on 120 VAC."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "MIG",
+      "input_voltage": "240 VAC",
+      "current_amps": 200,
+      "duty_cycle_percent": 25,
+      "window_minutes": 10,
+      "rest_minutes": 7.5,
+      "source_page": 7,
+      "source_section": "Specifications — MIG",
+      "source_doc": "owner-manual",
+      "notes": "25% duty cycle at 200 A on 240 VAC."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "MIG",
+      "input_voltage": "240 VAC",
+      "current_amps": 115,
+      "duty_cycle_percent": 100,
+      "window_minutes": 10,
+      "rest_minutes": 0,
+      "source_page": 7,
+      "source_section": "Specifications — MIG",
+      "source_doc": "owner-manual",
+      "notes": "100% continuous use at 115 A on 240 VAC."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "TIG",
+      "input_voltage": "120 VAC",
+      "current_amps": 120,
+      "duty_cycle_percent": 40,
+      "window_minutes": 10,
+      "rest_minutes": 6,
+      "source_page": 7,
+      "source_section": "Specifications — TIG",
+      "source_doc": "owner-manual",
+      "notes": "TIG at 120 VAC rated 40% @ 120 A (same derating pattern as MIG)."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "TIG",
+      "input_voltage": "240 VAC",
+      "current_amps": 220,
+      "duty_cycle_percent": 25,
+      "window_minutes": 10,
+      "rest_minutes": 7.5,
+      "source_page": 7,
+      "source_section": "Specifications — TIG",
+      "source_doc": "owner-manual",
+      "notes": "TIG at 240 VAC rated 25% @ 220 A (max output)."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "Stick",
+      "input_voltage": "120 VAC",
+      "current_amps": 85,
+      "duty_cycle_percent": 40,
+      "window_minutes": 10,
+      "rest_minutes": 6,
+      "source_page": 7,
+      "source_section": "Specifications — Stick",
+      "source_doc": "owner-manual",
+      "notes": "Stick at 120 VAC rated 40% @ 85 A."
+    },
+    {
+      "machine_model": "Vulcan OmniPro 220",
+      "item_number": "57812",
+      "process": "Stick",
+      "input_voltage": "240 VAC",
+      "current_amps": 160,
+      "duty_cycle_percent": 25,
+      "window_minutes": 10,
+      "rest_minutes": 7.5,
+      "source_page": 7,
+      "source_section": "Specifications — Stick",
+      "source_doc": "owner-manual",
+      "notes": "Stick at 240 VAC rated 25% @ 160 A."
+    }
+  ],
+
+  "machine_info": {
+    "Vulcan OmniPro 220": {
+      "item_number": "57812",
+      "max_ocv_vdc": 86,
+      "weldable_materials": ["Mild Steel", "Stainless Steel", "Aluminum (with optional Spool Gun)"],
+      "welding_wire_capacity": {
+        "solid_core_inches": ["0.025", "0.030", "0.035"],
+        "flux_cored_inches": ["0.030", "0.035", "0.045"]
+      },
+      "wire_speed_ipm_range": [50, 500],
+      "wire_spool_capacity_lb_max": 12,
+      "current_ranges_amps": {
+        "MIG_120VAC":   [30, 140],
+        "MIG_240VAC":   [30, 220],
+        "TIG_120VAC":   [30, 120],
+        "TIG_240VAC":   [30, 220],
+        "Stick_120VAC": [30, 85],
+        "Stick_240VAC": [30, 160]
+      },
+      "source_page": 7,
+      "source_section": "Specifications",
+      "source_doc": "owner-manual"
+    }
+  }
+}

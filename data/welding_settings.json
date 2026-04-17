@@ -1,0 +1,153 @@
+{
+  "_meta": {
+    "version": 1,
+    "description": "Welding settings lookup for Vulcan OmniPro 220 (item 57812). Note: the owner's manual explicitly delegates voltage + wire-feed-speed values to (a) the on-machine Auto Weld preset (knob-driven) and (b) the Settings Chart printed inside the Welder door. This file captures what the MANUAL itself prescribes — ranges, thresholds, and setup thresholds — and intentionally does NOT invent per-thickness V/A values that are machine-calculated.",
+    "schema_overview": "Three tables: `ranges` (numeric envelopes for inputs), `gas_flow` (SCFH by process), `consumable_tension` (drive-roll tensioner settings), `wire_sizes` (accepted consumable dimensions).",
+    "last_updated": "2026-04-16"
+  },
+
+  "_house_rules": [
+    "When a user asks for exact voltage / wire-feed-speed / amperage for a given material & thickness, the tool must return `machine_controlled=true` and cite pages 20 + the on-machine Settings Chart — never fabricate a number.",
+    "Ranges are verbatim from page 7 (Specifications) — do not paraphrase.",
+    "Gas flow windows are verbatim from the process setup pages (MIG p20, TIG p30)."
+  ],
+
+  "ranges": {
+    "MIG": {
+      "input_voltage_options": ["120 VAC / 60 Hz", "240 VAC / 60 Hz"],
+      "welding_current_amps": {
+        "120 VAC": [30, 140],
+        "240 VAC": [30, 220]
+      },
+      "current_input_at_output": {
+        "120 VAC": "20.8 A input at 100 A output",
+        "240 VAC": "25.5 A input at 200 A output"
+      },
+      "wire_feed_speed_ipm": [50, 500],
+      "source_page": 7,
+      "source_section": "Specifications — MIG",
+      "source_doc": "owner-manual"
+    },
+    "TIG": {
+      "input_voltage_options": ["120 VAC / 60 Hz", "240 VAC / 60 Hz"],
+      "welding_current_amps": {
+        "120 VAC": [30, 120],
+        "240 VAC": [30, 220]
+      },
+      "source_page": 7,
+      "source_section": "Specifications — TIG",
+      "source_doc": "owner-manual"
+    },
+    "Stick": {
+      "input_voltage_options": ["120 VAC / 60 Hz", "240 VAC / 60 Hz"],
+      "welding_current_amps": {
+        "120 VAC": [30, 85],
+        "240 VAC": [30, 160]
+      },
+      "source_page": 7,
+      "source_section": "Specifications — Stick",
+      "source_doc": "owner-manual"
+    },
+    "machine": {
+      "maximum_ocv_vdc": 86,
+      "wire_spool_capacity_lb": [0, 12],
+      "source_page": 7,
+      "source_section": "Specifications",
+      "source_doc": "owner-manual"
+    }
+  },
+
+  "gas_flow": [
+    {
+      "process": "MIG",
+      "consumable_type": "Solid Core (Gas Shielded)",
+      "scfh_min": 20,
+      "scfh_max": 30,
+      "source_page": 20,
+      "source_section": "MIG Welding — Auto Weld Settings",
+      "source_doc": "owner-manual",
+      "notes": "Set SCFH between 20-30 on flow gauge, then adjust by the Settings Chart on the inside of the Welder door."
+    },
+    {
+      "process": "TIG",
+      "consumable_type": "Tungsten Electrode",
+      "scfh_min": 10,
+      "scfh_max": 25,
+      "source_page": 30,
+      "source_section": "TIG Welding — Polarity and Gas Settings",
+      "source_doc": "owner-manual",
+      "notes": "Set SCFH between 10-25 per LCD-driven settings."
+    },
+    {
+      "process": "FCAW",
+      "consumable_type": "Flux-Cored (Gasless)",
+      "scfh_min": 0,
+      "scfh_max": 0,
+      "source_page": 13,
+      "source_section": "Polarity Setup — Flux-Cored (Gasless)",
+      "source_doc": "owner-manual",
+      "notes": "No shielding gas required for flux-cored/gasless welding."
+    }
+  ],
+
+  "consumable_tension": [
+    {
+      "consumable_type": "Solid Core",
+      "feed_tensioner_range": [3, 5],
+      "source_page": 15,
+      "source_section": "Wire Feed — Feed Tensioner",
+      "source_doc": "owner-manual",
+      "notes": "Tension 3-5 for solid wire."
+    },
+    {
+      "consumable_type": "Flux-Cored",
+      "feed_tensioner_range": [2, 3],
+      "source_page": 15,
+      "source_section": "Wire Feed — Feed Tensioner",
+      "source_doc": "owner-manual",
+      "notes": "Tension 2-3 for flux-cored wire. Too much force will crush flux-cored wire and may cause feeding issues."
+    }
+  ],
+
+  "wire_sizes": {
+    "solid_core_inches": ["0.025", "0.030", "0.035"],
+    "flux_cored_inches": ["0.030", "0.035", "0.045"],
+    "source_page": 7,
+    "source_section": "Specifications — Welding Wire Capacity",
+    "source_doc": "owner-manual",
+    "notes": "Machine accepts these diameters on the drive roll assembly."
+  },
+
+  "material_thickness_notes": {
+    "note": "Specific voltage and wire-feed-speed values per (material, thickness) are NOT published in the owner's manual. The machine's Auto Weld mode sets them automatically once the operator turns the Left Knob (wire diameter) and Right Knob (material thickness). Page 20 documents the knob layout but intentionally defers numeric values to the Settings Chart inside the Welder door.",
+    "source_page": 20,
+    "source_section": "MIG Welding — Auto Weld Settings",
+    "source_doc": "owner-manual",
+    "machine_controlled": true
+  },
+
+  "ctwd": {
+    "contact_tip_to_work_distance_max_in": 0.5,
+    "source_page": 22,
+    "source_section": "Basic Wire Welding Technique",
+    "source_doc": "owner-manual",
+    "notes": "CTWD should remain within 1/2 inch of the work surface."
+  },
+
+  "clearance": {
+    "combustibles_clearance_radius_ft": 35,
+    "combustibles_clearance_radius_m": 10,
+    "source_page": 4,
+    "source_section": "Important Safety Information",
+    "source_doc": "owner-manual",
+    "notes": "Clear all combustible materials within a 35 ft (10 m) radius of the work area before welding."
+  },
+
+  "safety_glass_shade_minimum": {
+    "minimum_shade_number": 10,
+    "source_page": 3,
+    "source_section": "Important Safety Information",
+    "source_doc": "owner-manual",
+    "notes": "At least a number 10 shade lens rating required for welding eye protection."
+  }
+}
