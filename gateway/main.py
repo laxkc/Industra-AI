@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from gateway.config import ALLOWED_ORIGINS, GATEWAY_PORT
 from gateway.middleware.auth import APIKeyMiddleware
-from gateway.routers import health, pipeline, proxy, query, sessions
+from gateway.routers import health, pipeline, proxy
 
 # ── Logging ───────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -77,9 +77,7 @@ async def not_found_handler(_request: Request, _exc: Exception) -> JSONResponse:
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(health.router, prefix="/api")
-app.include_router(sessions.router, prefix="/api")
 app.include_router(pipeline.router, prefix="/api")
-app.include_router(query.router, prefix="/api")
 # Catch-all: forward any unmatched /api/** to backend (must be last)
 app.include_router(proxy.router, prefix="/api")
 

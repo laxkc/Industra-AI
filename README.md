@@ -1,6 +1,6 @@
 # Prox Founding Engineer Challenge
 
-<img src="product.webp" alt="Vulcan OmniPro 220" width="400" /> <img src="product-inside.webp" alt="Vulcan OmniPro 220 — inside panel" width="400" />
+<img src="docs/images/product.webp" alt="Vulcan OmniPro 220" width="400" /> <img src="docs/images/product-inside.webp" alt="Vulcan OmniPro 220 — inside panel" width="400" />
 
 ## The Product
 
