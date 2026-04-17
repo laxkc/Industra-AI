@@ -11,7 +11,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from gateway.config import BACKEND_URL
-from gateway.utils.errors import backend_error
+from gateway.utils.backend import internal_headers
+from gateway.utils.errors import backend_error, normalize_response_body
 
 logger = logging.getLogger("gateway.proxy")
 router = APIRouter()
@@ -26,11 +27,12 @@ _HOP_BY_HOP = frozenset({
 
 
 async def _proxy(request: Request, path: str):  # type: ignore[return]
-    # Build forward headers (strip gateway-specific headers)
+    # Build forward headers (strip gateway-specific headers, inject internal token)
     forward_headers = {
         k: v for k, v in request.headers.items()
         if k.lower() not in _HOP_BY_HOP
     }
+    forward_headers.update(internal_headers())
 
     url = f"{BACKEND_URL}/{path}"
     params = dict(request.query_params)
@@ -72,21 +74,12 @@ async def _proxy(request: Request, path: str):  # type: ignore[return]
 
         content_type = resp.headers.get("content-type", "")
 
-        # Normalise 4xx/5xx error responses to gateway error shape
+        # Normalise 4xx/5xx to gateway error shape
         if resp.status_code >= 400:
-            try:
-                body = resp.json()
-                # If already normalised (has "error" key), forward as-is
-                if "error" not in body:
-                    detail = body.get("detail", str(body))
-                    code_map = {404: "not_found", 422: "unprocessable", 409: "conflict"}
-                    body = {"error": {
-                        "code": code_map.get(resp.status_code, "backend_error"),
-                        "message": detail if isinstance(detail, str) else str(detail),
-                    }}
-            except Exception:
-                body = {"error": {"code": "backend_error", "message": resp.text or "Unknown error"}}
-            return JSONResponse(content=body, status_code=resp.status_code)
+            return JSONResponse(
+                content=normalize_response_body(resp),
+                status_code=resp.status_code,
+            )
 
         # Try to return JSON, else raw bytes
         if "json" in content_type:

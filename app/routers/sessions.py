@@ -554,209 +554,18 @@ def query_session(session_id: str, body: SessionQueryRequest) -> SessionQueryRes
     )
 
 
-# ── POST /sessions/{session_id}/query/stream  (SSE) ──────────────────────────
-
-import asyncio as _asyncio  # noqa: E402
-import anthropic as _anthropic  # noqa: E402
+# ── POST /sessions/{session_id}/query/stream — DELETED in Phase 7 ───────────
+#
+# The legacy Claude-direct streaming endpoint (§12 Phase 7 of
+# docs/web-refactor-plan.md) was removed after the orchestrator
+# ``/query_stream`` endpoint below became the sole supported query path.
+# Any caller still referencing ``/query/stream`` will receive a 404 — the
+# frontend ``use-query-stream`` hook that used to target it was tombstoned
+# in Phase 3 and will be ``git rm``d alongside this commit.
+#
+# The runtime imports below support the new endpoint only.
 
 from fastapi.responses import StreamingResponse as _StreamingResponse  # noqa: E402
-from app.config import ANTHROPIC_API_KEY as _ANTHROPIC_API_KEY  # noqa: E402
-
-
-_STREAM_SYSTEM_PROMPT = """\
-You are a precise technical assistant for an equipment manual.
-
-Answer the user's question using the provided context extracted from the manual.
-
-Rules:
-1. Use ALL relevant information present in the context — include exact values, steps, \
-warnings, part numbers, and figure references.
-2. If the context contains partial information, give the best answer you can and note \
-what is covered.
-3. Only say the manual lacks information if the context contains NOTHING relevant to the \
-question at all — not when it has partial or related content.
-4. Never invent values or steps not present in the context.
-5. Use markdown formatting (bold, lists, tables) to make technical answers easy to scan.
-"""
-
-
-@router.post("/{session_id}/query/stream")
-async def stream_query_session(
-    session_id: str,
-    body: SessionQueryRequest,
-) -> _StreamingResponse:
-    """
-    Streaming RAG query via Server-Sent Events.
-    Events emitted:
-      {"event": "thinking"}
-      {"event": "chunk",    "text": "..."}   — answer token by token
-      {"event": "metadata", "confidence": "...", "pages_cited": [...], ...}
-      {"event": "artifact", "artifact_type": "...", "content": "...", "title": "..."}
-      {"event": "done"}
-    """
-    import json as _json_s  # noqa: PLC0415
-
-    # ── Validate ──────────────────────────────────────────────────────────────
-    with get_db() as conn:
-        if not conn.execute("SELECT id FROM sessions WHERE id = %s", (session_id,)).fetchone():
-            raise HTTPException(status_code=404, detail="Session not found")
-
-    if not body.document_ids:
-        raise HTTPException(status_code=400, detail="At least one document_id is required.")
-
-    question = body.question.strip()
-    if not question:
-        raise HTTPException(status_code=400, detail="Question must not be empty.")
-
-    # ── Retrieve + build context (sync, before streaming starts) ─────────────
-    top_k = max(5, min(body.limit * 3, 30))
-    all_results = []
-    doc_meta: dict[str, dict] = {}
-
-    with get_db() as conn:
-        for doc_id in body.document_ids:
-            row = conn.execute(
-                "SELECT id, original_filename FROM documents WHERE id = %s", (doc_id,)
-            ).fetchone()
-            if row:
-                doc_meta[doc_id] = {"original_filename": row["original_filename"]}
-
-    for doc_id in body.document_ids:
-        try:
-            hits = retrieve(query=question, document_id=doc_id, top_k=top_k, mode="hybrid")
-            all_results.extend(hits)
-        except RuntimeError as exc:
-            _qlog.warning("stream_query: retrieve() skipped %s: %s", doc_id, exc)
-
-    all_results.sort(key=lambda r: r.rrf_score, reverse=True)
-    all_results = all_results[:top_k]
-    context = build_context(all_results)
-
-    primary_doc_id = body.document_ids[0] if body.document_ids else None
-
-    # Build matches list
-    stream_matches: list[QueryMatch] = []
-    for r in all_results[: body.limit]:
-        cdid = primary_doc_id or ""
-        sf = "unknown"
-        for did in body.document_ids:
-            if did in doc_meta:
-                cdid, sf = did, doc_meta[did]["original_filename"]
-                break
-        stream_matches.append(QueryMatch(
-            chunk_id=r.chunk_id, document_id=cdid, source_file=sf,
-            score=r.rrf_score, text=r.text, chunk_type=r.chunk_type,
-            page_number=r.page_number, section_heading=r.section_heading,
-            image_path=r.image_path, asset_id=None,
-        ))
-
-    user_message = (
-        f"CONTEXT FROM THE MANUAL:\n{'─'*60}\n{context.text}\n{'─'*60}\n\nQUESTION: {question}"
-    )
-
-    async def event_stream():
-        # ── Thinking indicator ────────────────────────────────────────────────
-        yield f"data: {_json_s.dumps({'event': 'thinking'})}\n\n"
-        await _asyncio.sleep(0)
-
-        # ── Stream answer token by token ──────────────────────────────────────
-        answer_text = ""
-        client = _anthropic.Anthropic(api_key=_ANTHROPIC_API_KEY)
-
-        try:
-            with client.messages.stream(
-                model="claude-haiku-4-5",
-                max_tokens=1024,
-                system=_STREAM_SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": user_message}],
-            ) as stream:
-                for text in stream.text_stream:
-                    answer_text += text
-                    yield f"data: {_json_s.dumps({'event': 'chunk', 'text': text})}\n\n"
-                    await _asyncio.sleep(0)
-        except Exception as exc:
-            _qlog.error("Streaming Claude error: %s", exc)
-            fallback = "The manual does not contain sufficient information to answer this question."
-            yield f"data: {_json_s.dumps({'event': 'chunk', 'text': fallback})}\n\n"
-            answer_text = fallback
-
-        # ── Confidence heuristic ──────────────────────────────────────────────
-        if not answer_text or "does not contain sufficient" in answer_text:
-            confidence = "low"
-        elif len(all_results) >= top_k // 2:
-            confidence = "high"
-        else:
-            confidence = "medium"
-
-        final_image_paths: list[str] = context.image_paths[:3] if context.image_paths else []
-
-        # ── Metadata event ────────────────────────────────────────────────────
-        meta = {
-            "event": "metadata",
-            "confidence": confidence,
-            "pages_cited": context.pages_referenced,
-            "sections_cited": context.section_headings,
-            "has_diagrams": bool(context.image_paths),
-            "image_paths": final_image_paths,
-            "context_truncated": context.was_truncated,
-            "matches": [m.model_dump() for m in stream_matches],
-        }
-        yield f"data: {_json_s.dumps(meta)}\n\n"
-        await _asyncio.sleep(0)
-
-        # ── Artifact (classify + generate) ────────────────────────────────────
-        artifact_obj = None
-        try:
-            output_type = classify_output_type(question, answer_text)
-            if output_type != "text":
-                raw = generate_artifact(output_type, question, context, answer_text)
-                if raw.content.strip():
-                    artifact_obj = ArtifactSchema(
-                        artifact_type=raw.artifact_type,
-                        content=raw.content,
-                        title=raw.title,
-                    )
-                    yield f"data: {_json_s.dumps({'event': 'artifact', **artifact_obj.model_dump()})}\n\n"
-                    await _asyncio.sleep(0)
-        except Exception as exc:
-            _qlog.error("Streaming artifact error (non-blocking): %s", exc)
-
-        # ── Persist ───────────────────────────────────────────────────────────
-        try:
-            with get_db() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO session_queries
-                        (id, session_id, document_id, question, answer, status,
-                         confidence, pages_cited, sections_cited, has_diagrams,
-                         image_paths, context_truncated, artifact, matches)
-                    VALUES
-                        (gen_random_uuid(), %s, %s, %s, %s, 'answered',
-                         %s, %s::jsonb, %s::jsonb, %s,
-                         %s::jsonb, %s, %s::jsonb, %s::jsonb)
-                    """,
-                    (
-                        session_id, primary_doc_id, question, answer_text,
-                        confidence,
-                        _json_s.dumps(context.pages_referenced),
-                        _json_s.dumps(context.section_headings),
-                        bool(context.image_paths),
-                        _json_s.dumps(final_image_paths),
-                        context.was_truncated,
-                        _json_s.dumps(artifact_obj.model_dump() if artifact_obj else None),
-                        _json_s.dumps([m.model_dump() for m in stream_matches]),
-                    ),
-                )
-        except Exception as exc:
-            _qlog.error("Failed to persist streaming query: %s", exc)
-
-        yield f"data: {_json_s.dumps({'event': 'done'})}\n\n"
-
-    return _StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
 
 
 # ── POST /sessions/{id}/query_stream — Phase 5 orchestrator SSE ─────────────
@@ -786,8 +595,8 @@ async def orchestrator_stream_query(
         data: {"type": "verdict", "payload": {...}}
         data: {"type": "done", "payload": {...}}
 
-    Clients consume this via the ``use-query-stream-v2`` hook; the legacy
-    hook continues to consume the original ``/query/stream`` endpoint.
+    Clients consume this via the ``use-agent-stream`` hook.  The legacy
+    ``/query/stream`` endpoint + its hook were deleted in Phase 7.
     """
     import json as _json_s  # noqa: PLC0415
 

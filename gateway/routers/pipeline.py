@@ -42,8 +42,9 @@ from fastapi import APIRouter, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from gateway.config import BACKEND_URL
+from gateway.utils.backend import internal_headers
 from gateway.utils.cache import cache
-from gateway.utils.errors import backend_error
+from gateway.utils.errors import backend_error, normalize_response_body
 
 logger = logging.getLogger("gateway.pipeline")
 router = APIRouter()
@@ -76,6 +77,7 @@ async def _run_phase(
     async with httpx.AsyncClient(timeout=30.0) as client:
         trigger_resp = await client.post(
             f"{BACKEND_URL}/documents/{document_id}/{phase}",
+            headers=internal_headers(),
             timeout=30.0,
         )
     if trigger_resp.status_code >= 400:
@@ -99,7 +101,7 @@ async def _run_phase(
 
     while time.monotonic() < deadline:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            job_resp = await client.get(f"{BACKEND_URL}/jobs/{job_id}")
+            job_resp = await client.get(f"{BACKEND_URL}/jobs/{job_id}", headers=internal_headers())
 
         if job_resp.status_code != 200:
             raise RuntimeError(f"Failed to poll job {job_id}: HTTP {job_resp.status_code}")
@@ -163,13 +165,14 @@ async def upload_document(session_id: str, file: UploadFile) -> JSONResponse:
             resp = await client.post(
                 f"{BACKEND_URL}/sessions/{session_id}/documents",
                 files={"file": (file.filename or "upload", content, mime)},
+                headers=internal_headers(),
             )
         if resp.status_code >= 400:
-            return JSONResponse(content=resp.json(), status_code=resp.status_code)
+            return JSONResponse(content=normalize_response_body(resp), status_code=resp.status_code)
 
         # Invalidate session and document caches
         cache.invalidate_prefix(f"sessions:{session_id}")
-        return JSONResponse(content=resp.json(), status_code=202)
+        return JSONResponse(content=normalize_response_body(resp), status_code=202)
     except Exception as exc:
         return backend_error(exc)
 
@@ -186,6 +189,7 @@ async def process_stream(session_id: str, document_id: str, request: Request) ->
                 async with client.stream(
                     "GET",
                     f"{BACKEND_URL}/sessions/{session_id}/documents/{document_id}/process-stream",
+                    headers=internal_headers(),
                 ) as resp:
                     if resp.status_code >= 400:
                         body = await resp.aread()

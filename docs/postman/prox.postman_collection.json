@@ -1,0 +1,435 @@
+{
+  "info": {
+    "name": "Prox API",
+    "_postman_id": "prox-gateway-api-v1",
+    "description": "Prox RAG API — public contract exposed by the gateway on :8000.\n\nAll paths are rooted at `{{base_url}}` (default `http://localhost:8000/api`). IDs captured from POSTs (session, document, job, failure report) land in environment vars automatically — run the requests in folder order for a coherent end-to-end flow.\n\nError shape is always `{\"error\":{\"code\":\"…\",\"message\":\"…\"}}` — guaranteed by the gateway's `normalize_response_body` helper.\n\nSSE endpoints (query_stream, process-stream, jobs/:id/stream) work in the Postman native app but not the web client.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {"key": "key", "value": "X-API-Key", "type": "string"},
+      {"key": "value", "value": "{{api_key}}", "type": "string"},
+      {"key": "in", "value": "header", "type": "string"}
+    ]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {"raw": "{{base_url}}/health", "host": ["{{base_url}}"], "path": ["health"]},
+            "description": "Gateway → app round-trip health check. Exempt from X-API-Key and X-Internal-Token. Returns `{status, postgres_connected, redis_connected, weaviate_connected, search_backend, collection_name}`."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Sessions",
+      "item": [
+        {
+          "name": "GET /sessions",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/sessions?limit=20",
+              "host": ["{{base_url}}"],
+              "path": ["sessions"],
+              "query": [{"key": "limit", "value": "20"}]
+            },
+            "description": "List sessions, newest first. Plain proxy through the gateway."
+          }
+        },
+        {
+          "name": "POST /sessions (capture session_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.session_id) {",
+                  "  pm.environment.set('session_id', body.session_id);",
+                  "  console.log('session_id =', body.session_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"display_name\": \"Postman test session\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/sessions", "host": ["{{base_url}}"], "path": ["sessions"]},
+            "description": "Create a new session. Response `session_id` is captured into the `session_id` environment variable so downstream requests can use it."
+          }
+        },
+        {
+          "name": "GET /sessions/latest",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/sessions/latest", "host": ["{{base_url}}"], "path": ["sessions", "latest"]},
+            "description": "Most recently created session (or null)."
+          }
+        },
+        {
+          "name": "GET /sessions/:id (enriched fan-out)",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}"]},
+            "description": "Gateway dedicated route — fans out `GET /sessions/:id` + `GET /sessions/:id/documents` in parallel, merges, caches for 5 s. Enriched shape: `{…session, document_count, documents[]}`."
+          }
+        },
+        {
+          "name": "GET /sessions/:id/documents",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}/documents", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}", "documents"]},
+            "description": "Documents attached to this session. 3 s cache on gateway."
+          }
+        },
+        {
+          "name": "POST /sessions/:id/documents (upload, capture document_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.document_id) {",
+                  "  pm.environment.set('document_id', body.document_id);",
+                  "  console.log('document_id =', body.document_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Select a PDF / .txt / .md file. 50 MB max."
+                }
+              ]
+            },
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}/documents", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}", "documents"]},
+            "description": "Upload a document (multipart). Dedicated gateway route — validates size/MIME, forwards to app, invalidates session cache. Response `document_id` is captured."
+          }
+        },
+        {
+          "name": "GET /sessions/:id/queries",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}/queries", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}", "queries"]},
+            "description": "Conversation history for this session. Each row: `{query_id, question, answer, artifact?, document_id?, created_at}` (Phase-5 shape)."
+          }
+        },
+        {
+          "name": "POST /sessions/:id/query_stream (SSE — agent orchestrator)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {"key": "Content-Type", "value": "application/json"},
+              {"key": "Accept", "value": "text/event-stream"}
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"What is the recommended welding current for 1/8 inch steel?\",\n  \"document_ids\": [\"{{document_id}}\"],\n  \"limit\": 5\n}"
+            },
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}/query_stream", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}", "query_stream"]},
+            "description": "Phase-3 agent orchestrator SSE stream. Emits: `plan`, `tool_start`, `evidence`, `token`, `artifact`, `verdict`, `done` (or `clarification` / `blocked` / `error`). Requires at least one ready `document_id`.\n\n**SSE works only in the Postman desktop app.**"
+          }
+        },
+        {
+          "name": "DELETE /sessions/:id",
+          "request": {
+            "method": "DELETE",
+            "url": {"raw": "{{base_url}}/sessions/{{session_id}}", "host": ["{{base_url}}"], "path": ["sessions", "{{session_id}}"]},
+            "description": "Permanently delete the session and its documents. Returns 204."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documents",
+      "item": [
+        {
+          "name": "GET /documents/:id",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}"]},
+            "description": "Single document metadata: status, page_count, filename, etc."
+          }
+        },
+        {
+          "name": "POST /documents/:id/process (capture job_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.job_id) {",
+                  "  pm.environment.set('job_id', body.job_id);",
+                  "  console.log('job_id =', body.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/process", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "process"]},
+            "description": "Phase 1 of the ingestion pipeline — extracts pages and stores raw text. Response `job_id` captured."
+          }
+        },
+        {
+          "name": "POST /documents/:id/structure",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/structure", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "structure"]},
+            "description": "Phase 2 — identifies headings / sections / tables with Claude."
+          }
+        },
+        {
+          "name": "POST /documents/:id/reconstruct",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/reconstruct", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "reconstruct"]},
+            "description": "Phase 3 — rebuilds reading order across columns and pages."
+          }
+        },
+        {
+          "name": "POST /documents/:id/chunk",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/chunk", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "chunk"]},
+            "description": "Phase 4 — splits into retrieval chunks with page/section provenance."
+          }
+        },
+        {
+          "name": "POST /documents/:id/embed",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/embed", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "embed"]},
+            "description": "Phase 5 — embeds chunks into the Weaviate `Chunks` collection."
+          }
+        },
+        {
+          "name": "POST /documents/:id/reset",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/reset", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "reset"]},
+            "description": "Clear downstream phases and re-ingest from process."
+          }
+        },
+        {
+          "name": "POST /documents/:id/link-sections",
+          "request": {
+            "method": "POST",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/link-sections", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "link-sections"]},
+            "description": "Re-run cross-section linking after manual edits."
+          }
+        },
+        {
+          "name": "GET /documents/:id/sections",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/sections", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "sections"]},
+            "description": "Structured section tree from Phase 2."
+          }
+        },
+        {
+          "name": "GET /documents/:id/chunks",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/chunks", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "chunks"]},
+            "description": "All chunks with text + page + section provenance."
+          }
+        },
+        {
+          "name": "GET /documents/:id/pages",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/pages", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "pages"]},
+            "description": "Per-page summaries + PNG asset paths."
+          }
+        },
+        {
+          "name": "GET /documents/:id/search",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/documents/{{document_id}}/search?q=duty cycle&limit=5",
+              "host": ["{{base_url}}"],
+              "path": ["documents", "{{document_id}}", "search"],
+              "query": [
+                {"key": "q", "value": "duty cycle"},
+                {"key": "limit", "value": "5"}
+              ]
+            },
+            "description": "Raw hybrid retrieval (bm25 + vector). Useful for debugging retrieval quality."
+          }
+        },
+        {
+          "name": "GET /documents/:id/integrity",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/integrity", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "integrity"]},
+            "description": "Invariants check: every chunk has a parent section, every citation resolves, etc."
+          }
+        },
+        {
+          "name": "GET /documents/:id/hierarchy",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/hierarchy", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "hierarchy"]},
+            "description": "Document → section → chunk hierarchy."
+          }
+        },
+        {
+          "name": "GET /documents/:id/context",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/documents/{{document_id}}/context", "host": ["{{base_url}}"], "path": ["documents", "{{document_id}}", "context"]},
+            "description": "Dense context blob (for debugging the answerer)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "item": [
+        {
+          "name": "GET /jobs/:id",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/jobs/{{job_id}}", "host": ["{{base_url}}"], "path": ["jobs", "{{job_id}}"]},
+            "description": "Job status snapshot: `{status, progress, message, error, created_at, updated_at}`. `status` ∈ {queued, running, completed, failed}."
+          }
+        },
+        {
+          "name": "GET /jobs/:id/stream (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "text/event-stream"}],
+            "url": {"raw": "{{base_url}}/jobs/{{job_id}}/stream", "host": ["{{base_url}}"], "path": ["jobs", "{{job_id}}", "stream"]},
+            "description": "Live job progress. Events: `update` (status+progress), `done`, `error`. **Desktop Postman only.**"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pipeline",
+      "item": [
+        {
+          "name": "GET /sessions/:id/documents/:d/process-stream (SSE)",
+          "request": {
+            "method": "GET",
+            "header": [{"key": "Accept", "value": "text/event-stream"}],
+            "url": {
+              "raw": "{{base_url}}/sessions/{{session_id}}/documents/{{document_id}}/process-stream",
+              "host": ["{{base_url}}"],
+              "path": ["sessions", "{{session_id}}", "documents", "{{document_id}}", "process-stream"]
+            },
+            "description": "Gateway-orchestrated 5-phase pipeline SSE. Emits `phase_start`, `phase_progress`, `phase_done` (×5), then `pipeline_done` (or `pipeline_error`). Resumes from the document's current phase if partially processed."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Failure Reports",
+      "item": [
+        {
+          "name": "GET /failure-reports",
+          "request": {
+            "method": "GET",
+            "url": {"raw": "{{base_url}}/failure-reports", "host": ["{{base_url}}"], "path": ["failure-reports"]},
+            "description": "Open failure reports, newest first. Feeds the weekly triage loop."
+          }
+        },
+        {
+          "name": "POST /failure-reports (capture report_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.id) {",
+                  "  pm.environment.set('report_id', body.id);",
+                  "  console.log('report_id =', body.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"{{session_id}}\",\n  \"query_id\": null,\n  \"question\": \"What is the max amperage?\",\n  \"answer\": \"The max amperage is 200 A.\",\n  \"reason_code\": \"wrong_value\",\n  \"comment\": \"Manual page 12 shows 220 A.\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/failure-reports", "host": ["{{base_url}}"], "path": ["failure-reports"]},
+            "description": "Submit a thumbs-down report from the UI. `reason_code` ∈ `wrong_value`, `missing_citation`, `paraphrased_safety`, `wrong_intent`, `other`."
+          }
+        },
+        {
+          "name": "PATCH /failure-reports/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"resolved\",\n  \"resolution_note\": \"Fixed in prompt v3.\"\n}"
+            },
+            "url": {"raw": "{{base_url}}/failure-reports/{{report_id}}", "host": ["{{base_url}}"], "path": ["failure-reports", "{{report_id}}"]},
+            "description": "Mark a report resolved / dismissed with a note."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assets",
+      "item": [
+        {
+          "name": "GET /assets/documents/:id/pages/page-N.png",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/assets/documents/{{document_id}}/pages/page-1.png",
+              "host": ["{{base_url}}"],
+              "path": ["assets", "documents", "{{document_id}}", "pages", "page-1.png"]
+            },
+            "description": "Extracted page PNG. Served by the app's StaticFiles mount at `/assets`, forwarded by the gateway catch-all. Used by the frontend PageViewer."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {"key": "base_url", "value": "http://localhost:8000/api"},
+    {"key": "api_key", "value": ""},
+    {"key": "session_id", "value": ""},
+    {"key": "document_id", "value": ""},
+    {"key": "job_id", "value": ""},
+    {"key": "report_id", "value": ""}
+  ]
+}

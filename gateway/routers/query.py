@@ -15,7 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from gateway.config import BACKEND_URL
-from gateway.utils.errors import backend_error
+from gateway.utils.backend import internal_headers
 
 logger = logging.getLogger("gateway.query")
 router = APIRouter()
@@ -54,6 +54,7 @@ async def query_stream(session_id: str, request: Request) -> StreamingResponse |
                     "POST",
                     f"{BACKEND_URL}/sessions/{session_id}/query/stream",
                     json=body,
+                    headers=internal_headers(),
                     timeout=120.0,
                 ) as resp:
                     if resp.status_code >= 400:
