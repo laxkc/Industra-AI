@@ -113,7 +113,7 @@ Verified with `grep -rn "^(from|import) $dep"` across `app/ gateway/ eval/ tools
 | `unstructured-inference` | 0 | **remove** *(transitive of `unstructured`, goes with it)* |
 | `llama-cloud` | 0 | **remove** |
 | `pi-heif` | 0 | **remove** |
-| `sentence-transformers` | 0 | **remove** (Weaviate's `text2vec-model2vec` handles embeddings) |
+| ~~`sentence-transformers`~~ | ~~0~~ **3 (lazy)** | **restored** — lazy imports inside `app/services/embeddings/embedder.py` (BGE-M3) and `app/services/retrieval/rerank.py` (CrossEncoder). The initial grep anchored on `^import` missed indented imports inside functions. Found via live end-to-end test when the embed phase failed. Weaviate's `text2vec-model2vec` serves *retrieval* embeddings; this dep serves the *ingestion* embedder + optional reranker. |
 
 Keep confirmed: `anthropic`, `fastapi`, `uvicorn`, `python-multipart`, `psycopg[binary]`, `redis`, `pdfplumber`, `ruff`, `weaviate-client`, `pdf2image`, `pymupdf`.
 

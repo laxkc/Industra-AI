@@ -2,9 +2,9 @@
 
 ## Files
 
-- `prox.postman_collection.json` — all endpoints from `docs/api-contract.md`,
-  grouped into Health / Sessions / Documents / Jobs / Pipeline / Failure
-  Reports / Assets.
+- `prox.postman_collection.json` — all endpoints from `docs/api-contract.md`
+  (25 requests across 7 folders: Health / Sessions / Documents / Jobs /
+  Pipeline / Failure Reports / Assets).
 - `prox.postman_environment.json` — local-dev environment pointing at
   the gateway on `:8000`.
 
