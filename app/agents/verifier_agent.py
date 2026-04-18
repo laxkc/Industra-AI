@@ -275,18 +275,23 @@ def _decide_action(
     ungrounded_spans: list[str],
     safety_ok: bool,
     evidence_is_thin: bool,
+    has_any_chunk: bool = False,
     redo_attempt: int,
     max_redos: int,
 ) -> tuple[VerdictAction, str]:
-    """Map the three signals into a :class:`VerdictAction`.
+    """Map the signals into a :class:`VerdictAction`.
 
-    Order of checks matters: safety failures trump everything else (a
-    response with missing safety text is always BLOCK), then grounding,
-    then thin evidence.
+    Order of checks matters: safety failures trump everything else, then
+    grounding, then thin evidence. If the grounding check passed against
+    chunk text alone (``grounded=True`` with at least one chunk present),
+    the evidence is good enough for the specific answer even when the
+    Orchestrator's ``is_thin`` heuristic would otherwise flag the turn —
+    a below-threshold chunk that literally contains the cited numeric is
+    not "insufficient" for this answer.
     """
     if not safety_ok:
         return VerdictAction.BLOCK, "safety_callout_missing_or_paraphrased"
-    if evidence_is_thin:
+    if evidence_is_thin and not (grounded and has_any_chunk):
         return VerdictAction.CLARIFY, "evidence_insufficient"
     if not grounded:
         if redo_attempt < max_redos:
@@ -342,6 +347,7 @@ def verify(
             grounded=grounded, ungrounded_spans=ungrounded,
             safety_ok=safety_ok,
             evidence_is_thin=thin,
+            has_any_chunk=bool(evidence.chunks),
             redo_attempt=redo_attempt, max_redos=mr,
         )
         source = "rule"

@@ -195,18 +195,40 @@ def expand_query(query: str, max_expansions: int = MAX_EXPANSIONS) -> list[str]:
     if not matches:
         return variants
 
-    # For each matched key, try each alias in order until we've hit the cap.
-    # Deterministic: iterate matches in discovery order (longest-first), then
-    # iterate aliases in sorted order (guaranteed by _flat_lookup()).
+    # Round-robin across matched keys so every key contributes at least one
+    # expansion before any key's second alias is used.  Without this, a
+    # multi-alias key like "duty cycle" would burn the entire cap and starve
+    # out a sibling match like "gmaw" (which a caller may specifically depend
+    # on for process aliasing).
+    #
+    # Within a key's aliases, prefer short single-token codes (``mig``,
+    # ``dcen``) over multi-word expansions (``gas metal arc welding``) —
+    # retrieval indexes these codes directly, so the short form is more
+    # useful than a long synonym that drifts from the original phrasing.
     seen: set[str] = {_normalise(original)}
-    for key, aliases in matches:
-        for alias in aliases:
+
+    def _alias_sort_key(alias: str) -> tuple[int, str]:
+        return (alias.count(" "), alias)
+
+    alias_queues = [
+        (key, sorted(aliases, key=_alias_sort_key))
+        for key, aliases in matches
+    ]
+    while alias_queues and len(variants) < cap:
+        still_have_aliases = []
+        for key, queue in alias_queues:
+            if not queue:
+                continue
+            alias = queue.pop(0)
             candidate = _substitute_once(normalised, key, alias)
             n = _normalise(candidate)
             if n and n not in seen:
                 variants.append(candidate)
                 seen.add(n)
                 if len(variants) >= cap:
-                    return variants
+                    break
+            if queue:
+                still_have_aliases.append((key, queue))
+        alias_queues = still_have_aliases
 
     return variants

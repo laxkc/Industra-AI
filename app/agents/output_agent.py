@@ -56,25 +56,31 @@ _SETUP_MATERIAL_RE = re.compile(r"\b(?:\d+/\d+|\d+|mild|aluminum|aluminium|stain
 
 
 def _matches_setup_for_material(q: str) -> bool:
-    """Custom detector: noun AND 'for' AND material token, in any order within the query."""
-    return bool(
-        _SETUP_NOUN_RE.search(q)
-        and _SETUP_FOR_RE.search(q)
-        and _SETUP_MATERIAL_RE.search(q)
-    )
+    """Detector for setup queries: a setup noun plus a material token.
+
+    The bridging preposition (``for`` / ``on`` / ``with``) is no longer
+    required — real queries like ``1/8 inch aluminum TIG setup`` drop it
+    entirely, and requiring it dropped those queries into the general
+    fallback (so ``run_configurator`` was never scheduled).
+    """
+    return bool(_SETUP_NOUN_RE.search(q) and _SETUP_MATERIAL_RE.search(q))
 
 
 _RULES: list[tuple[str, object, Intent, OutputType]] = [
     # Safety — always first so e.g. "safety settings for gas" doesn't hit setup.
-    ("safety.ppe",            re.compile(r"\b(ppe|shade|respirator|glove|welding helmet|welding jacket)\b", re.I),
+    ("safety.ppe",            re.compile(r"\b(ppe|shades?|respirators?|gloves?|welding helmet|welding jacket|safety glass(?:es)?)\b", re.I),
         Intent.SAFETY, OutputType.TEXT),
-    ("safety.hazard",         re.compile(r"\b(danger|warning|hazard|caution|precaution|shock|fume|burn|combustib\w+|pacemaker|outdoor use|grounding|arc flash|arc eye)\b", re.I),
+    ("safety.hazard",         re.compile(r"\b(dangers?|warnings?|hazards?|cautions?|precautions?|shocks?|fumes?|burns?|combustib\w+|pacemakers?|outdoor use|grounding|arc flash|arc eye)\b", re.I),
+        Intent.SAFETY, OutputType.TEXT),
+    # "Is it safe to...", "safety steps for...", "safely weld..." — generic
+    # safety-flagged queries that don't hit the PPE/hazard vocabularies above.
+    ("safety.general",         re.compile(r"\b(is it safe|safe(?:ly)? to|safety (?:steps?|notes?|tips?|check|checklist|procedure|sections?)|safety)\b", re.I),
         Intent.SAFETY, OutputType.TEXT),
 
     # Explicit image / diagram reference — "explain the X on page Y", "show me",
     # "what's in the figure".  Must run before polarity.diagram so "explain the
     # wiring schematic" is treated as an image request, not a polarity query.
-    ("image.figure",          re.compile(r"\b(explain the|show me|what'?s in the|figure on page|image on page|diagram on page)\b", re.I),
+    ("image.figure",          re.compile(r"\b(?:explain the|show me|what'?s in the)\s+(?:\w+\s+){0,2}(?:figure|image|diagram|picture|photo|chart|schematic)\b|\b(?:figure|image|diagram) on page\b", re.I),
         Intent.IMAGE_EXPLAIN, OutputType.TEXT),
 
     # Duty cycle (calculator)
@@ -97,7 +103,7 @@ _RULES: list[tuple[str, object, Intent, OutputType]] = [
         Intent.SETUP, OutputType.CARD),
 
     # Troubleshooting (flowchart)
-    ("troubleshooting.symptom", re.compile(r"\b(not feeding|not welding|won'?t feed|won'?t weld|won'?t start|won'?t ignite|porosity|spatter|bird'?s? nest|birdnest|burn[- ]through|undercut|not adhering|no arc|arc won'?t|lcd (?:does not|won'?t) light|weak arc)\b", re.I),
+    ("troubleshooting.symptom", re.compile(r"\b(not feeding|not welding|won'?t feed|won'?t weld|won'?t start|won'?t ignite|porosity|spatter|bird'?s? nest|birdnest|burn[- ]through|undercut|not adhering|no arc|arc won'?t|lcd (?:does not|won'?t) light|weak arc|buzz\w*|humm?\w*|rattl\w*|making (?:a |an )?(?:weird |strange |odd )?(?:sound|noise))\b", re.I),
         Intent.TROUBLESHOOTING, OutputType.FLOWCHART),
     ("troubleshooting.general", re.compile(r"\b(troubleshoot\w*|problem|issue with|fix\s+(?:my|the)|what'?s wrong|why (?:does|is)|overheat\w*)\b", re.I),
         Intent.TROUBLESHOOTING, OutputType.FLOWCHART),

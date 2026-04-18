@@ -130,12 +130,21 @@ def fake_db(monkeypatch):
     stub.get_db = lambda: _FakeCtx(conn)
     monkeypatch.setitem(sys.modules, "app.database", stub)
 
-    # Reload the service so its top-level ``from app.database import get_db``
-    # picks up the stub.
-    for mod in list(sys.modules):
-        if mod.startswith("app.services.failure_reports"):
-            del sys.modules[mod]
-    yield tables
+    # Force a fresh import of the service so its top-level
+    # ``from app.database import get_db`` binds to the new stub. Both
+    # sys.modules and the attribute on the parent package must go: plain
+    # ``from app.services import failure_reports`` resolves via the parent's
+    # attribute and would otherwise return the previous fixture's closure.
+    import app.services as _app_services
+    sys.modules.pop("app.services.failure_reports", None)
+    if hasattr(_app_services, "failure_reports"):
+        delattr(_app_services, "failure_reports")
+    try:
+        yield tables
+    finally:
+        sys.modules.pop("app.services.failure_reports", None)
+        if hasattr(_app_services, "failure_reports"):
+            delattr(_app_services, "failure_reports")
 
 
 # ── Tests ───────────────────────────────────────────────────────────────────

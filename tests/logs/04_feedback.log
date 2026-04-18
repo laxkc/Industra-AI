@@ -1,0 +1,42 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.13.9, pytest-9.0.3, pluggy-1.6.0 -- /Users/laxmankc/Challenges/prox-challenge/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /Users/laxmankc/Challenges/prox-challenge
+configfile: pyproject.toml
+plugins: mock-3.15.1, anyio-4.13.0
+collecting ... collected 17 items
+
+tests/test_failure_reports.py::test_create_persists_row PASSED           [  5%]
+tests/test_failure_reports.py::test_create_rejects_empty_question PASSED [ 11%]
+tests/test_failure_reports.py::test_create_rejects_empty_answer PASSED   [ 17%]
+tests/test_failure_reports.py::test_create_rejects_unknown_reason PASSED [ 23%]
+tests/test_failure_reports.py::test_list_open_returns_recent_first FAILED [ 29%]
+tests/test_failure_reports.py::test_list_open_honours_limit PASSED       [ 35%]
+tests/test_failure_reports.py::test_count_by_reason FAILED               [ 41%]
+tests/test_failure_reports.py::test_valid_reasons_enum_has_expected_values PASSED [ 47%]
+tests/test_eval_augment.py::test_augment_entry_adds_required_fields PASSED [ 52%]
+tests/test_eval_augment.py::test_augment_infers_duty_cycle_intent PASSED [ 58%]
+tests/test_eval_augment.py::test_augment_flags_ambiguous_ids PASSED      [ 64%]
+tests/test_eval_augment.py::test_augment_flags_safety_ids PASSED         [ 70%]
+tests/test_eval_augment.py::test_augment_diagram_category_upgrades_output_type PASSED [ 76%]
+tests/test_eval_augment.py::test_augment_is_idempotent PASSED            [ 82%]
+tests/test_eval_augment.py::test_augment_non_matching_id_has_none_tag PASSED [ 88%]
+tests/test_eval_augment.py::test_ambiguity_and_safety_tables_are_disjoint PASSED [ 94%]
+tests/test_eval_augment.py::test_bundled_v2_dataset_file_exists PASSED   [100%]
+
+=================================== FAILURES ===================================
+_____________________ test_list_open_returns_recent_first ______________________
+tests/test_failure_reports.py:181: in test_list_open_returns_recent_first
+    assert len(rows) == 2
+E   AssertionError: assert 3 == 2
+E    +  where 3 = len([{'answer': 'a2', 'created_at': datetime.datetime(2026, 4, 18, 20, 24, 41, 150620, tzinfo=datetime.timezone.utc), 'id': '3fb481c1-eea4-4c13-bc6d-220262d0986a', 'query_id': None, ...}, {'answer': 'a1', 'created_at': datetime.datetime(2026, 4, 18, 20, 24, 41, 150610, tzinfo=datetime.timezone.utc), 'id': '8ad7d31e-4a0c-45c0-81ca-4a0793407ba7', 'query_id': None, ...}, {'answer': 'At 200 A on 240 VAC, the MIG duty cycle is 25%.', 'created_at': datetime.datetime(2026, 4, 18, 20, 24, 41, 149267, tzinfo=datetime.timezone.utc), 'id': 'daaff8c5-ffc2-4a8a-a45c-83d073c2323b', 'query_id': None, ...}])
+_____________________________ test_count_by_reason _____________________________
+tests/test_failure_reports.py:203: in test_count_by_reason
+    assert counts.get("wrong_value") == 2
+E   AssertionError: assert 3 == 2
+E    +  where 3 = <built-in method get of dict object at 0x10968cb40>('wrong_value')
+E    +    where <built-in method get of dict object at 0x10968cb40> = {'missing_citation': 1, 'unspecified': 8, 'wrong_value': 3}.get
+=========================== short test summary info ============================
+FAILED tests/test_failure_reports.py::test_list_open_returns_recent_first - A...
+FAILED tests/test_failure_reports.py::test_count_by_reason - AssertionError: ...
+========================= 2 failed, 15 passed in 0.04s =========================
