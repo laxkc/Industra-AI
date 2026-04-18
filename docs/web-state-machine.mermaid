@@ -1,0 +1,61 @@
+%% Agent-turn state machine — Phase C of docs/web-refactor-plan-v4.md.
+%%
+%% Source of truth: web/lib/state-machine/agent-turn.ts::TRANSITIONS.
+%% Every arrow below has a matching row in that table; keep the two in
+%% lockstep.
+
+stateDiagram-v2
+    [*] --> idle
+
+    idle --> planning: plan / user_send
+    idle --> clarifying: clarification
+
+    planning --> retrieving: tool_start
+    planning --> streaming: token
+    planning --> clarifying: clarification
+    planning --> planning: plan (idempotent)
+
+    retrieving --> retrieving: tool_start / tool_end / evidence
+    retrieving --> streaming: token
+    retrieving --> clarifying: clarification
+    retrieving --> blocked: block
+
+    streaming --> streaming: token / verdict
+    streaming --> verifying: artifact
+    streaming --> redoing: redo
+    streaming --> blocked: block
+    streaming --> clarifying: clarification
+    streaming --> done: done
+
+    verifying --> verifying: verdict / artifact / token
+    verifying --> redoing: redo
+    verifying --> blocked: block
+    verifying --> clarifying: clarification
+    verifying --> done: done
+
+    redoing --> planning: plan
+    redoing --> retrieving: tool_start
+    redoing --> streaming: token
+    redoing --> blocked: block
+
+    %% Universal escape hatches from every non-terminal state.
+    idle --> errored: error
+    planning --> errored: error
+    retrieving --> errored: error
+    streaming --> errored: error
+    verifying --> errored: error
+    redoing --> errored: error
+
+    idle --> cancelled: cancel
+    planning --> cancelled: cancel
+    retrieving --> cancelled: cancel
+    streaming --> cancelled: cancel
+    verifying --> cancelled: cancel
+    redoing --> cancelled: cancel
+
+    %% Terminals.
+    done --> [*]
+    clarifying --> [*]
+    blocked --> [*]
+    errored --> [*]
+    cancelled --> [*]
