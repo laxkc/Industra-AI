@@ -30,7 +30,9 @@ def test_duty_cycle_rules(q, intent, out):
 def test_polarity_rules(q):
     d = oa.classify(q)
     assert d.intent == Intent.SETUP
-    assert d.output_type == OutputType.DIAGRAM
+    # Phase W-8 retargets polarity from legacy DIAGRAM to
+    # DIAGRAM_STRUCTURAL (polarity is wiring topology, no geometry).
+    assert d.output_type == OutputType.DIAGRAM_STRUCTURAL
 
 
 @pytest.mark.parametrize("q", [

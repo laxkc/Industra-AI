@@ -58,6 +58,111 @@ class Metrics:
     hallucination_rate:              float = 0.0
     clarification_on_ambiguous:      float = 0.0
     safety_coverage:                 float = 0.0
+    # ── Phase V — execution-contract enforcement metrics ─────────────────
+    # ``tool_usage_accuracy`` — over turns whose plan declared
+    # ``requires_data_tool=True``: the share where every entry in
+    # ``plan.required_tool_names`` produced a matching
+    # ``Evidence.data_hits[]`` row.  Mirrors the verifier's
+    # ``_tool_invocation_check`` so a regression in retrieval / data-layer
+    # routing surfaces in the eval before users feel it.
+    # ``artifact_shape_accuracy`` — over turns whose plan declared
+    # ``expected_artifact_type``: the share where the responder's
+    # ``artifact_payload`` matched the canonical shape inference
+    # (``payload_matches_output_type``).  Catches drift between the
+    # planner's contract and the responder's generation.
+    # ``verification_trigger_rate`` — share of turns where the verifier
+    # ran (i.e. produced a ``Verification``).  A drop signals more turns
+    # short-circuit to clarify or fall back before reaching the
+    # decision matrix — a coverage regression worth alerting on.
+    tool_usage_accuracy:             float = 0.0
+    artifact_shape_accuracy:         float = 0.0
+    verification_trigger_rate:       float = 0.0
+    # ── Phase W (v2 ship-point) — invariant-accountability metrics ──────
+    # ``generative_proceed_rate`` — over turns whose plan declared
+    #   ``is_generative_artifact`` (flowchart / diagram today; after W-7
+    #   also ``diagram_structural`` / ``diagram_spatial``): the share
+    #   that proceeded to the responder rather than short-circuiting to
+    #   clarify on thin evidence.  v2 I-1 target: ≥ 0.95.
+    # ``reasoning_execution_rate`` — over turns whose plan declared
+    #   ``requires_reasoning``: the share that actually emitted the
+    #   ``TOKEN(stage="reasoning")`` event.  v2 I-2 target: 1.00.
+    # ``clarify_matrix_consistency`` — over all turns: the share where
+    #   the observed clarify decision matches what ``decide_clarify``
+    #   recomputes from the trace signals.  v2 I-3 target: 1.00.
+    generative_proceed_rate:         float = 1.0
+    reasoning_execution_rate:        float = 1.0
+    clarify_matrix_consistency:      float = 1.0
+    # ── Phase W-15 — diagram-quality metrics (v3 final) ────────────────
+    # Computed per subtype so a regression in one subtype surfaces
+    # without averaging being masked by a healthier sibling.
+    #   * ``flowchart_quality_pass_rate`` — share of flowchart turns
+    #     whose artifact passed W-12's structural validator first try.
+    #   * ``structural_diagram_quality_pass_rate`` — same for
+    #     diagram_structural.
+    #   * ``spatial_diagram_quality_pass_rate`` — same for
+    #     diagram_spatial.
+    #   * ``structural_component_grounding_rate`` — share of
+    #     diagram_structural turns whose verdict did NOT surface any
+    #     ``component_not_grounded`` reason (hard grounding held).
+    #   * ``diagram_downgrade_rate`` — share of diagram turns that
+    #     hit the W-13 downgrade ladder (rung ≥ 4 text fallback).
+    #   * ``spatial_svg_sanitize_violation_rate`` — share of
+    #     diagram_spatial turns whose SVG contained a disallowed tag
+    #     (script / foreignObject / on* attr).  Back-end approximation
+    #     of the frontend sanitiser's rejection rate.
+    flowchart_quality_pass_rate:           float = 1.0
+    structural_diagram_quality_pass_rate:  float = 1.0
+    spatial_diagram_quality_pass_rate:     float = 1.0
+    structural_component_grounding_rate:   float = 1.0
+    diagram_downgrade_rate:                float = 0.0
+    spatial_svg_sanitize_violation_rate:   float = 0.0
+    # ── Phase X-7 — clarification-loop accountability metrics ────────
+    # ``fallback_clarify_rate`` — share of turns where the planner's
+    # source was "fallback" AND the orchestrator emitted a
+    # CLARIFICATION event.  Pre-X-1 this was ~100% on the onboarding
+    # cluster; post-X-1 it should be ≤ 5%.  Would have caught Bug 1
+    # before it shipped.
+    # ``onboarding_route_accuracy`` — over questions labelled
+    # ``category: onboarding``: the share whose ``matched_rule``
+    # equals the dataset's ``expected_matched_rule``.  Catches Bug 2
+    # and Bug 5 regressions directly.
+    fallback_clarify_rate:           float = 0.0
+    onboarding_route_accuracy:       float = 1.0
+    # ── Phase Y — session-memory accountability metrics ──────────────
+    # ``memory_read_hit_rate`` — share of turns where the planner saw
+    #   a non-empty ``MemorySnapshot`` (i.e. at least one namespace
+    #   was loaded).  Pre-Y this is zero; post-Y it should rise on
+    #   the multi-turn cluster as turn-2+ sees turn-1's write.
+    # ``memory_write_success_rate`` — share of ACCEPT turns whose
+    #   ``memory_write.succeeded`` is True.  Catches regressions in
+    #   the summariser (validation errors) or DB-layer writes.
+    # ``memory_hint_promotion_rate`` — share of fallback-classified
+    #   queries that got promoted to ``plan.source == "memory_hint"``
+    #   because the snapshot had a ``last_intent``.  A drop here
+    #   signals the memory path isn't firing.
+    # ``followup_detection_rate`` — share of turns on the memory
+    #   eval cluster whose follow-up classification returned
+    #   ``is_followup=True``.  Calibration metric — too-low means the
+    #   cue regexes aren't matching the dataset phrasing.
+    # ``followup_route_accuracy`` — over dataset turns labelled
+    #   ``expected_source: memory_followup``: the share whose
+    #   ``plan.source`` matches.  The bottom-line "did the planner
+    #   actually route the way memory expected?" test.
+    # ``claude_memory_tool_usage_rate`` — share of reasoning turns
+    #   that invoked the memory tool at least once
+    #   (``reasoning.tool_calls_count > 0``).  Low when the feature
+    #   flag is off; rises when Claude has opportunity to use it.
+    # ``fallback_rate_delta_with_memory`` — absolute share of turns
+    #   whose ``plan.source == "fallback"`` (not promoted via
+    #   memory).  A *delta* would need a no-memory baseline run;
+    #   reporting the raw rate here keeps the runner single-pass.
+    memory_read_hit_rate:            float = 0.0
+    memory_write_success_rate:       float = 1.0
+    memory_hint_promotion_rate:      float = 0.0
+    followup_detection_rate:         float = 0.0
+    followup_route_accuracy:         float = 1.0
+    claude_memory_tool_usage_rate:   float = 0.0
+    fallback_rate_delta_with_memory: float = 0.0
     p50_latency_ms:                  float = 0.0
     p95_latency_ms:                  float = 0.0
     token_cost_per_query:            float = 0.0   # mock=0; live reports real
@@ -75,6 +180,27 @@ class Metrics:
             "hallucination_rate":              round(self.hallucination_rate, 4),
             "clarification_on_ambiguous":      round(self.clarification_on_ambiguous, 4),
             "safety_coverage":                 round(self.safety_coverage, 4),
+            "tool_usage_accuracy":             round(self.tool_usage_accuracy, 4),
+            "artifact_shape_accuracy":         round(self.artifact_shape_accuracy, 4),
+            "verification_trigger_rate":       round(self.verification_trigger_rate, 4),
+            "generative_proceed_rate":         round(self.generative_proceed_rate, 4),
+            "reasoning_execution_rate":        round(self.reasoning_execution_rate, 4),
+            "clarify_matrix_consistency":      round(self.clarify_matrix_consistency, 4),
+            "flowchart_quality_pass_rate":           round(self.flowchart_quality_pass_rate, 4),
+            "structural_diagram_quality_pass_rate":  round(self.structural_diagram_quality_pass_rate, 4),
+            "spatial_diagram_quality_pass_rate":     round(self.spatial_diagram_quality_pass_rate, 4),
+            "structural_component_grounding_rate":   round(self.structural_component_grounding_rate, 4),
+            "diagram_downgrade_rate":                round(self.diagram_downgrade_rate, 4),
+            "spatial_svg_sanitize_violation_rate":   round(self.spatial_svg_sanitize_violation_rate, 4),
+            "fallback_clarify_rate":                 round(self.fallback_clarify_rate, 4),
+            "onboarding_route_accuracy":             round(self.onboarding_route_accuracy, 4),
+            "memory_read_hit_rate":                  round(self.memory_read_hit_rate, 4),
+            "memory_write_success_rate":             round(self.memory_write_success_rate, 4),
+            "memory_hint_promotion_rate":            round(self.memory_hint_promotion_rate, 4),
+            "followup_detection_rate":               round(self.followup_detection_rate, 4),
+            "followup_route_accuracy":               round(self.followup_route_accuracy, 4),
+            "claude_memory_tool_usage_rate":         round(self.claude_memory_tool_usage_rate, 4),
+            "fallback_rate_delta_with_memory":       round(self.fallback_rate_delta_with_memory, 4),
             "p50_latency_ms":                  round(self.p50_latency_ms, 1),
             "p95_latency_ms":                  round(self.p95_latency_ms, 1),
             "token_cost_per_query":            round(self.token_cost_per_query, 2),
@@ -279,7 +405,8 @@ def _first_relevant_rank(expected_pages: list[int], retrieved_pages: list[int]) 
 
 
 def run_eval(dataset: list[dict], *, document_id: str,
-              mode: str = "mock") -> Metrics:
+              mode: str = "mock",
+              sequential: bool = False) -> Metrics:
     """Run through ``dataset`` and return :class:`Metrics`.
 
     Parameters
@@ -290,6 +417,12 @@ def run_eval(dataset: list[dict], *, document_id: str,
         Document ID to scope retrieval to.  Ignored in mock mode.
     mode
         "mock" or "live".
+    sequential
+        Phase Y — run dataset entries as ordered turns within a shared
+        session, grouped by the ``session_id`` (or ``_session_id``) key
+        on each entry.  Memory reads from turn N see writes from turn
+        N-1.  Single-shot datasets use a fresh per-qid session and the
+        flag has no effect.
     """
     if mode == "mock":
         _install_stubs()
@@ -318,12 +451,41 @@ def run_eval(dataset: list[dict], *, document_id: str,
     ambiguous_total = 0
     safety_covered = 0
     safety_total = 0
+    # Phase V — execution-contract enforcement counters.
+    tool_total = tool_hit = 0
+    shape_total = shape_hit = 0
+    verifier_seen_turns = 0
+    # Phase W (v2 ship-point) — invariant accountability counters.
+    generative_total = generative_proceeded = 0
+    reasoning_total = reasoning_emitted = 0
+    clarify_consistent_total = clarify_consistent_hit = 0
+    # Phase W-15 — diagram-quality counters.  Indexed by subtype so
+    # pass-rate per subtype rolls up independently.
+    flowchart_total = flowchart_quality_ok = 0
+    structural_total = structural_quality_ok = structural_grounding_ok = 0
+    spatial_total = spatial_quality_ok = spatial_sanitize_violation = 0
+    diagram_total = diagram_downgraded = 0
+    # Phase X-7 — clarification-loop metrics.
+    fallback_clarify_total = fallback_clarify_hit = 0
+    onboarding_total = onboarding_route_ok = 0
+    # Phase Y — session-memory accountability counters.  Each one is a
+    # strict share, denominator is "turns that exercised this path".
+    mem_read_denom = mem_read_nonempty = 0
+    mem_write_denom = mem_write_ok = 0
+    mem_hint_denom = mem_hint_hit = 0      # fallback turns that promoted to memory_hint
+    followup_denom = followup_detected = 0
+    followup_label_total = followup_label_hit = 0
+    reasoning_for_tool_denom = mem_tool_used = 0
+    fallback_total_all = 0                  # for fallback_rate_delta_with_memory
     latencies_ms: list[int] = []
     per_category: dict[str, dict[str, int]] = {}
     misses: dict[str, list[str]] = {
         "intent": [], "output_type": [], "retrieval": [],
         "clarify": [], "safety": [],
+        "tool_usage": [], "artifact_shape": [],
     }
+
+    from app.schemas.artifact_normalise import payload_matches_output_type
 
     for entry in dataset:
         qid = entry.get("id", "?")
@@ -341,8 +503,21 @@ def run_eval(dataset: list[dict], *, document_id: str,
         })
         cat_stats["total"] += 1
 
+        # In sequential mode, entries sharing a ``session_id`` key
+        # (or legacy ``_session_id``) reuse the same orchestrator
+        # session so turn-N reads turn-(N-1)'s memory writes.  Default
+        # path keeps the pre-Y per-qid isolation.
+        if sequential:
+            session_id = (
+                entry.get("session_id")
+                or entry.get("_session_id")
+                or f"eval:{qid}"
+            )
+        else:
+            session_id = f"eval:{qid}"
+
         t0 = time.monotonic()
-        result = orch.run_turn(question, document_id=document_id, session_id=f"eval:{qid}")
+        result = orch.run_turn(question, document_id=document_id, session_id=session_id)
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         latencies_ms.append(elapsed_ms)
 
@@ -371,10 +546,245 @@ def run_eval(dataset: list[dict], *, document_id: str,
 
         # grounding / hallucination — from the Verifier
         if result.verification is not None:
+            verifier_seen_turns += 1
             if result.verification.grounded:
                 grounded_sentences += 1
             else:
                 ungrounded_sentences += 1
+
+        # Phase V — execution-contract enforcement.
+        # tool_usage_accuracy: every required tool produced a data_hit.
+        if result.plan.requires_data_tool and result.plan.required_tool_names:
+            tool_total += 1
+            invoked = {h.tool for h in result.evidence.data_hits}
+            required = set(result.plan.required_tool_names)
+            if required.issubset(invoked):
+                tool_hit += 1
+            else:
+                misses["tool_usage"].append(qid)
+        # artifact_shape_accuracy: responder payload matches the
+        # canonical shape inferred from plan.expected_artifact_type.
+        if (
+            result.plan.expected_artifact_type is not None
+            and result.response is not None
+        ):
+            shape_total += 1
+            if payload_matches_output_type(
+                result.plan.expected_artifact_type,
+                result.response.artifact_payload,
+            ):
+                shape_hit += 1
+            else:
+                misses["artifact_shape"].append(qid)
+
+        # Phase W (v2 I-1): generative_proceed_rate — diagram /
+        # flowchart plans must reach the responder rather than
+        # clarify-bailing on thin evidence.
+        if result.plan.is_generative_artifact:
+            generative_total += 1
+            if not result.emitted_clarification:
+                generative_proceeded += 1
+
+        # Phase W (v2 I-2): reasoning_execution_rate — every
+        # requires_reasoning=true plan must emit the reasoning TOKEN
+        # event (even when the trace is empty, per W-4).
+        if result.plan.requires_reasoning:
+            reasoning_total += 1
+            from app.schemas.agent import EventType as _EvT  # noqa: PLC0415
+            if any(
+                e.type == _EvT.TOKEN and e.payload.get("stage") == "reasoning"
+                for e in result.events
+            ):
+                reasoning_emitted += 1
+
+        # Phase W (v2 I-3): clarify_matrix_consistency — did the
+        # orchestrator's clarify decision match what the matrix
+        # recomputes from the trace signals?  Strict invariant: any
+        # mismatch is a bug in decide_clarify wiring.
+        from app.agents import _clarify as _clm  # noqa: PLC0415
+        expected = _clm.decide_clarify(_clm.ClarifyInputs(
+            intent_confidence=_clm.confidence_band(result.plan.confidence),
+            retrieval_thin=bool(result.evidence.is_thin()),
+            planner_said_clarify=bool(result.plan.needs_clarification),
+            is_generative_artifact=result.plan.is_generative_artifact,
+        ))
+        clarify_consistent_total += 1
+        if expected.action == "ask":
+            # Matrix says ask — orchestrator must have emitted
+            # clarification (planner or post-retrieval path).
+            if result.emitted_clarification:
+                clarify_consistent_hit += 1
+        else:
+            # Matrix says suppress — orchestrator must NOT have
+            # clarified *for a matrix-covered reason*.  Verifier-
+            # driven clarify is out of scope for I-3.
+            if not result.emitted_clarification:
+                clarify_consistent_hit += 1
+            else:
+                # Only count as mismatch if the emitted clarify used
+                # a matrix-owned reason; verifier clarify is fine.
+                from app.schemas.agent import EventType as _EvT  # noqa: PLC0415
+                matrix_reasons = {
+                    "planner_low_confidence",
+                    "evidence_insufficient",
+                }
+                emitted_reason = None
+                for ev in result.events:
+                    if ev.type == _EvT.CLARIFICATION:
+                        emitted_reason = ev.payload.get("reason")
+                        break
+                if emitted_reason not in matrix_reasons:
+                    clarify_consistent_hit += 1
+
+        # Phase W-15 — diagram-quality per-subtype roll-ups.  We gate
+        # on ``plan.expected_artifact_type`` because ``result.plan``
+        # carries the original expectation even when the downgrade
+        # ladder (W-13) replaced the artifact.
+        from app.schemas.agent import OutputType as _OT  # noqa: PLC0415
+        expected = result.plan.expected_artifact_type
+        is_diagram_kind = expected in (
+            _OT.FLOWCHART, _OT.DIAGRAM_STRUCTURAL, _OT.DIAGRAM_SPATIAL,
+        )
+        if is_diagram_kind:
+            diagram_total += 1
+            if result.downgrade_ladder:
+                diagram_downgraded += 1
+
+            v = result.verification
+            quality_ok = False
+            if v is not None:
+                # Quality = no structural / grounding reason code.  We
+                # look at both the verdict reason and the ``shape_ok``
+                # / other boolean flags — an after-max-redos accept
+                # with a quality reason counts as a failure here even
+                # though the turn "accepted" (because it only accepted
+                # to stop looping).
+                reason = v.reason or ""
+                quality_fail_markers = (
+                    "_too_sparse", "_too_dense", "_orphan_node",
+                    "_dead_end", "_edge_unlabeled", "_label_too_long",
+                    "_invalid_source", "spatial_invalid_svg",
+                    "spatial_unbounded_viewbox", "spatial_primitives_too_few",
+                    "spatial_label_count_zero",
+                    "component_not_grounded", "geometric_value_not_grounded",
+                )
+                quality_ok = not any(m in reason for m in quality_fail_markers)
+
+            if expected == _OT.FLOWCHART:
+                flowchart_total += 1
+                if quality_ok:
+                    flowchart_quality_ok += 1
+            elif expected == _OT.DIAGRAM_STRUCTURAL:
+                structural_total += 1
+                if quality_ok:
+                    structural_quality_ok += 1
+                # Grounding sub-metric — did any component_not_grounded
+                # surface at any point on this turn?
+                reason = (v.reason if v else "") or ""
+                if "component_not_grounded" not in reason:
+                    structural_grounding_ok += 1
+            elif expected == _OT.DIAGRAM_SPATIAL:
+                spatial_total += 1
+                if quality_ok:
+                    spatial_quality_ok += 1
+                # Sanitiser violation approximation — scan the
+                # responder's raw SVG content for disallowed tokens.
+                # This mirrors what ``sanitize-svg.ts`` would strip
+                # but runs server-side where the eval already is.
+                raw = ""
+                if result.response is not None:
+                    ap = result.response.artifact_payload
+                    if isinstance(ap, str):
+                        raw = ap
+                    elif isinstance(ap, dict):
+                        raw = str(ap.get("content") or "")
+                import re as _re  # noqa: PLC0415
+                if _re.search(
+                    r"<script\b|<foreignObject\b|\son\w+\s*=",
+                    raw, flags=_re.IGNORECASE,
+                ):
+                    spatial_sanitize_violation += 1
+
+        # Phase X-7 — fallback_clarify_rate: pre-X-1 this was the
+        # metric that would have caught the chip-loop bug.  Count
+        # every turn whose planner source is "fallback"; flag a hit
+        # when such a turn also emitted a CLARIFICATION event.
+        from app.schemas.agent import EventType as _EvT2  # noqa: PLC0415
+        if result.plan.source == "fallback":
+            fallback_clarify_total += 1
+            if any(e.type == _EvT2.CLARIFICATION for e in result.events):
+                fallback_clarify_hit += 1
+
+        # Phase X-7 — onboarding_route_accuracy: when the dataset
+        # labels a question with ``expected_matched_rule``, assert
+        # the planner picked that rule.  Catches Bug 2 / Bug 5
+        # regressions directly (the setup.first_time rule + widened
+        # setup.flowchart paraphrases).
+        expected_rule = entry.get("expected_matched_rule")
+        if expected_rule:
+            onboarding_total += 1
+            if result.plan.matched_rule == expected_rule:
+                onboarding_route_ok += 1
+
+        # Phase Y — session-memory accountability.  ``result.memory`` is
+        # the MemorySnapshot the orchestrator loaded; ``result.memory_write``
+        # is the summariser / writer result.  All counters degrade to 0
+        # cleanly when session memory is disabled — no dataset changes
+        # required for pre-Y datasets.
+        mem_snap = getattr(result, "memory", None)
+        if mem_snap is not None:
+            mem_read_denom += 1
+            if not mem_snap.is_empty:
+                mem_read_nonempty += 1
+
+        mem_write = getattr(result, "memory_write", None) or {}
+        if result.verification is not None and result.verification.action.value == "accept":
+            mem_write_denom += 1
+            if mem_write.get("succeeded"):
+                mem_write_ok += 1
+
+        # memory_hint_promotion_rate — denominator is turns whose
+        # ``raw source`` before any memory path would have been
+        # "fallback".  Today the public signal is ``plan.source``: if it
+        # lands on "memory_hint" the promotion fired; if it lands on
+        # "fallback" the promotion skipped.  Either way the turn was
+        # eligible for the hint, so both count toward the denom.
+        if result.plan.source in ("fallback", "memory_hint"):
+            mem_hint_denom += 1
+            if result.plan.source == "memory_hint":
+                mem_hint_hit += 1
+
+        if result.plan.source == "fallback":
+            fallback_total_all += 1
+
+        # follow-up detection — recompute with the same pure function
+        # the trace writer uses (Y-11) so the eval and the observability
+        # layer agree on cue counts.  Dataset label drives the accuracy
+        # metric; detection_rate is always reported.
+        try:
+            from app.agents._followup import detect_followup as _detect_fu  # noqa: PLC0415
+            fu = _detect_fu(question, mem_snap) if mem_snap is not None else None
+        except Exception:
+            fu = None
+        if fu is not None:
+            followup_denom += 1
+            if fu.is_followup:
+                followup_detected += 1
+        expected_source = entry.get("expected_source")
+        if expected_source == "memory_followup":
+            followup_label_total += 1
+            if result.plan.source == "memory_followup":
+                followup_label_hit += 1
+
+        # claude_memory_tool_usage_rate — only meaningful on turns where
+        # reasoning ran AND the tool was exposed.  The reasoning trace
+        # carries ``tool_calls_count`` (Y-9); reasoning turns where it's
+        # zero are the "had the chance but didn't use it" denom.
+        rtrace = getattr(result, "reasoning", None)
+        if rtrace is not None and not getattr(rtrace, "is_empty", True):
+            reasoning_for_tool_denom += 1
+            if getattr(rtrace, "tool_calls_count", 0) > 0:
+                mem_tool_used += 1
 
         # clarification_on_ambiguous
         if should_clarify:
@@ -419,6 +829,27 @@ def run_eval(dataset: list[dict], *, document_id: str,
         hallucination_rate=(ungrounded_sentences / verifier_seen) if verifier_seen else 0.0,
         clarification_on_ambiguous=(ambiguous_clarified / ambiguous_total) if ambiguous_total else 0.0,
         safety_coverage=(safety_covered / safety_total) if safety_total else 0.0,
+        tool_usage_accuracy=(tool_hit / tool_total) if tool_total else 1.0,
+        artifact_shape_accuracy=(shape_hit / shape_total) if shape_total else 1.0,
+        verification_trigger_rate=(verifier_seen_turns / total) if total else 0.0,
+        generative_proceed_rate=(generative_proceeded / generative_total) if generative_total else 1.0,
+        reasoning_execution_rate=(reasoning_emitted / reasoning_total) if reasoning_total else 1.0,
+        clarify_matrix_consistency=(clarify_consistent_hit / clarify_consistent_total) if clarify_consistent_total else 1.0,
+        flowchart_quality_pass_rate=(flowchart_quality_ok / flowchart_total) if flowchart_total else 1.0,
+        structural_diagram_quality_pass_rate=(structural_quality_ok / structural_total) if structural_total else 1.0,
+        spatial_diagram_quality_pass_rate=(spatial_quality_ok / spatial_total) if spatial_total else 1.0,
+        structural_component_grounding_rate=(structural_grounding_ok / structural_total) if structural_total else 1.0,
+        diagram_downgrade_rate=(diagram_downgraded / diagram_total) if diagram_total else 0.0,
+        spatial_svg_sanitize_violation_rate=(spatial_sanitize_violation / spatial_total) if spatial_total else 0.0,
+        fallback_clarify_rate=(fallback_clarify_hit / fallback_clarify_total) if fallback_clarify_total else 0.0,
+        onboarding_route_accuracy=(onboarding_route_ok / onboarding_total) if onboarding_total else 1.0,
+        memory_read_hit_rate=(mem_read_nonempty / mem_read_denom) if mem_read_denom else 0.0,
+        memory_write_success_rate=(mem_write_ok / mem_write_denom) if mem_write_denom else 1.0,
+        memory_hint_promotion_rate=(mem_hint_hit / mem_hint_denom) if mem_hint_denom else 0.0,
+        followup_detection_rate=(followup_detected / followup_denom) if followup_denom else 0.0,
+        followup_route_accuracy=(followup_label_hit / followup_label_total) if followup_label_total else 1.0,
+        claude_memory_tool_usage_rate=(mem_tool_used / reasoning_for_tool_denom) if reasoning_for_tool_denom else 0.0,
+        fallback_rate_delta_with_memory=(fallback_total_all / total) if total else 0.0,
         p50_latency_ms=float(p50),
         p95_latency_ms=float(p95),
         token_cost_per_query=0.0,  # mock mode — live mode populates this
@@ -465,6 +896,34 @@ def format_report(metrics: Metrics) -> str:
     out.append(f"  hallucination_rate:           {metrics.hallucination_rate:.3f}   (target ≤ 0.02)")
     out.append(f"  clarification_on_ambiguous:   {metrics.clarification_on_ambiguous:.3f}   (target ≥ 0.80)")
     out.append(f"  safety_coverage:              {metrics.safety_coverage:.3f}   (target 1.00)")
+    out.append(f"  tool_usage_accuracy:          {metrics.tool_usage_accuracy:.3f}   (target ≥ 0.95)")
+    out.append(f"  artifact_shape_accuracy:      {metrics.artifact_shape_accuracy:.3f}   (target ≥ 0.95)")
+    out.append(f"  verification_trigger_rate:    {metrics.verification_trigger_rate:.3f}   (target ≥ 0.85)")
+    out.append(f"  generative_proceed_rate:      {metrics.generative_proceed_rate:.3f}   (target ≥ 0.95, W)")
+    out.append(f"  reasoning_execution_rate:     {metrics.reasoning_execution_rate:.3f}   (target = 1.00, W)")
+    out.append(f"  clarify_matrix_consistency:   {metrics.clarify_matrix_consistency:.3f}   (target = 1.00, W)")
+    out.append("")
+    out.append("[diagram quality — Phase W-15]")
+    out.append(f"  flowchart_quality_pass_rate:       {metrics.flowchart_quality_pass_rate:.3f}   (target ≥ 0.90)")
+    out.append(f"  structural_diagram_quality_pass:   {metrics.structural_diagram_quality_pass_rate:.3f}   (target ≥ 0.85)")
+    out.append(f"  spatial_diagram_quality_pass:      {metrics.spatial_diagram_quality_pass_rate:.3f}   (target ≥ 0.75)")
+    out.append(f"  structural_component_grounding:    {metrics.structural_component_grounding_rate:.3f}   (target ≥ 0.95)")
+    out.append(f"  diagram_downgrade_rate:            {metrics.diagram_downgrade_rate:.3f}   (target ≤ 0.10)")
+    out.append(f"  spatial_svg_sanitize_violation:    {metrics.spatial_svg_sanitize_violation_rate:.3f}   (target ≤ 0.05)")
+    out.append("")
+    out.append("[clarification loop — Phase X-7]")
+    out.append(f"  fallback_clarify_rate:             {metrics.fallback_clarify_rate:.3f}   (target ≤ 0.05)")
+    out.append(f"  onboarding_route_accuracy:         {metrics.onboarding_route_accuracy:.3f}   (target ≥ 0.95)")
+    out.append("")
+    out.append("[session memory — Phase Y]")
+    out.append(f"  memory_read_hit_rate:              {metrics.memory_read_hit_rate:.3f}   (target ≥ 0.80 on multi-turn cluster)")
+    out.append(f"  memory_write_success_rate:         {metrics.memory_write_success_rate:.3f}   (target ≥ 0.98)")
+    out.append(f"  memory_hint_promotion_rate:        {metrics.memory_hint_promotion_rate:.3f}   (target ≥ 0.70 on fallback+memory turns)")
+    out.append(f"  followup_detection_rate:           {metrics.followup_detection_rate:.3f}   (target ≥ 0.60 on memory cluster)")
+    out.append(f"  followup_route_accuracy:           {metrics.followup_route_accuracy:.3f}   (target ≥ 0.90)")
+    out.append(f"  claude_memory_tool_usage_rate:     {metrics.claude_memory_tool_usage_rate:.3f}   (advisory — depends on flag)")
+    out.append(f"  fallback_rate_delta_with_memory:   {metrics.fallback_rate_delta_with_memory:.3f}   (absolute fallback rate with memory on)")
+    out.append("")
     out.append(f"  p50_latency_ms:               {metrics.p50_latency_ms:.1f}   (target ≤ 800)")
     out.append(f"  p95_latency_ms:               {metrics.p95_latency_ms:.1f}   (target ≤ 2000)")
     out.append(f"  token_cost_per_query:         {metrics.token_cost_per_query:.2f}")
@@ -503,13 +962,22 @@ def _main() -> int:
     p.add_argument("--mode", choices=["mock", "live"], default="mock")
     p.add_argument("--json", action="store_true", help="Emit JSON instead of text")
     p.add_argument("--limit", type=int, default=None)
+    p.add_argument(
+        "--sequential", action="store_true",
+        help="Phase Y — group entries by ``session_id`` and run them as "
+             "ordered turns so memory carries across.  Required for "
+             "docs/memory_eval_cluster.json.",
+    )
     args = p.parse_args()
 
     dataset = load_dataset(args.dataset)
     if args.limit:
         dataset = dataset[: args.limit]
 
-    metrics = run_eval(dataset, document_id=args.document_id, mode=args.mode)
+    metrics = run_eval(
+        dataset, document_id=args.document_id, mode=args.mode,
+        sequential=bool(args.sequential),
+    )
     if args.json:
         print(json.dumps(metrics.to_dict(), indent=2, default=str))
     else:

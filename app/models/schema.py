@@ -87,6 +87,33 @@ ALL_TABLES = [
     CREATE_JOBS_TABLE,
 ]
 
+# ── Phase Y-1: session-scoped memory layer ─────────────────────────────────
+# Per-session typed state the planner reads before classification and the
+# orchestrator writes after verifier-ACCEPT.  One row per (session_id,
+# namespace); content is typed JSONB validated by the pydantic models in
+# ``app/schemas/session_memory.py``.  Size-capped at 4 KB at write time.
+#
+# Cascades with the session: ON DELETE CASCADE drops all namespaces when
+# a session is deleted (privacy + replay isolation per Phase Y-12).
+CREATE_SESSION_MEMORY_TABLE = """
+CREATE TABLE IF NOT EXISTS session_memory (
+    session_id     UUID        NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    namespace      TEXT        NOT NULL,
+    content        JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    schema_version INTEGER     NOT NULL DEFAULT 1,
+    version        INTEGER     NOT NULL DEFAULT 1,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (session_id, namespace)
+);
+"""
+
+CREATE_SESSION_MEMORY_UPDATED_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_session_memory_updated_at
+    ON session_memory (updated_at DESC);
+"""
+
+ALL_TABLES.append(CREATE_SESSION_MEMORY_TABLE)
+
 # DDL that alters existing tables — run separately after table creation.
 # ── Rich fields on session_queries (idempotent) ───────────────────────────────
 
@@ -157,6 +184,29 @@ ALTER TABLE session_queries
     ADD COLUMN IF NOT EXISTS agent_source TEXT DEFAULT NULL;
 """
 
+# ── Phase Q: conversation-history fidelity (trail parity on reload) ──────────
+# Columns are additive and nullable so pre-Phase-Q rows continue to render.
+
+ADD_TOOL_CALLS_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS tool_calls JSONB DEFAULT NULL;
+"""
+
+ADD_EVIDENCE_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS evidence JSONB DEFAULT NULL;
+"""
+
+ADD_SKILL_USED_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS skill_used TEXT DEFAULT NULL;
+"""
+
+ADD_EVENT_LOG_TO_QUERIES = """
+ALTER TABLE session_queries
+    ADD COLUMN IF NOT EXISTS event_log JSONB DEFAULT NULL;
+"""
+
 # ── Phase 5: failure_reports table (for 👎 feedback flow) ───────────────────
 
 CREATE_FAILURE_REPORTS_TABLE = """
@@ -200,11 +250,21 @@ ALTER_STATEMENTS = [
     ADD_PROMPT_VERSIONS_TO_QUERIES,
     ADD_DATA_VERSIONS_TO_QUERIES,
     ADD_AGENT_SOURCE_TO_QUERIES,
+    # Phase Q conversation-history fidelity
+    ADD_TOOL_CALLS_TO_QUERIES,
+    ADD_EVIDENCE_TO_QUERIES,
+    ADD_SKILL_USED_TO_QUERIES,
+    ADD_EVENT_LOG_TO_QUERIES,
 ]
 
 # New tables added in Phase 5.
 ALL_TABLES.append(CREATE_FAILURE_REPORTS_TABLE)
 ALTER_STATEMENTS.append(CREATE_FAILURE_REPORTS_STATUS_INDEX)
+
+# Phase Y-1 — session_memory index (created via ALTER list because
+# ``session_memory`` is created above; the index creation is idempotent
+# and runs in the ALTER pass).
+ALTER_STATEMENTS.append(CREATE_SESSION_MEMORY_UPDATED_INDEX)
 
 
 def run_migrations(conn) -> None:

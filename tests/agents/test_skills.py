@@ -7,9 +7,11 @@ import pytest
 from app.agents import _skills
 
 
-def test_six_skills_load():
+def test_twelve_skills_load():
+    # Phase W-9 added diagram_structural.md + diagram_spatial.md → 12 total.
+    # (Phase V had brought the count to 10 with reasoning / verification / specs.)
     skills = _skills.list_skills()
-    assert len(skills) == 6
+    assert len(skills) == 12
 
 
 def test_expected_filenames():
@@ -21,7 +23,110 @@ def test_expected_filenames():
         "duty_cycle.md",
         "image_explainer.md",
         "general.md",
+        "specs_compare.md",
+        "specs.md",
+        "reasoning.md",
+        "verification.md",
+        "diagram_structural.md",  # Phase W-9
+        "diagram_spatial.md",     # Phase W-9
     }
+
+
+def test_diagram_structural_skill_loads():
+    """Phase W-9 — structural diagram skill: Mermaid graph / classDiagram
+    output with hard-grounded component labels."""
+    s = _skills.get_skill("diagram_structural.md")
+    assert s is not None
+    assert s.intent == "setup"
+    assert s.preferred_output == "diagram_structural"
+    assert s.token_cap == 600
+
+
+def test_diagram_spatial_skill_loads():
+    """Phase W-9 — spatial diagram skill: inline SVG with coordinate-
+    frame reasoning + sanitiser-safe primitive allow-list."""
+    s = _skills.get_skill("diagram_spatial.md")
+    assert s is not None
+    assert s.intent == "setup"
+    assert s.preferred_output == "diagram_spatial"
+    assert s.token_cap == 700
+
+
+def test_specs_compare_skill_loads_with_preferred_output_table():
+    """Phase U — specs_compare.md frontmatter declares `table` as its
+    preferred output.  The planner overrides the intent→skill map
+    based on output_type=TABLE to pick this skill for comparisons."""
+    s = _skills.get_skill("specs_compare.md")
+    assert s is not None
+    assert s.intent == "specs"
+    assert s.preferred_output == "table"
+    assert s.token_cap >= 900  # bumped from general.md's 600.
+
+
+def test_reasoning_skill_loads_with_token_cap_500():
+    s = _skills.get_skill("reasoning.md")
+    assert s is not None
+    assert s.intent == "reasoning"
+    assert s.preferred_output == "text"
+    assert s.token_cap == 500
+
+
+def test_verification_skill_loads_with_preferred_output_card():
+    """Phase V — verification.md is reserved for the LLM-refine path;
+    ships as a loaded skill so a future phase can flip the
+    ``use_llm_fallback`` kwarg without a new skill file."""
+    s = _skills.get_skill("verification.md")
+    assert s is not None
+    assert s.intent == "verification"
+    assert s.preferred_output == "card"
+    assert s.token_cap == 300
+
+
+def test_specs_skill_loads_with_card_output():
+    s = _skills.get_skill("specs.md")
+    assert s is not None
+    assert s.intent == "specs"
+    assert s.preferred_output == "card"
+    assert s.token_cap == 600
+
+
+def test_specs_default_skill_is_specs_md_not_general():
+    """Phase V — plain specs turns go to specs.md, not general.md."""
+    from app.agents import planner as pl
+    plan = pl.plan_query("What are the specifications of the welder?")
+    assert plan.skill == "specs.md"
+
+
+def test_specs_comparison_still_routes_to_specs_compare_md():
+    """Phase U override must survive the Phase V intent-map change."""
+    from app.agents import planner as pl
+    plan = pl.plan_query("Compare MIG, TIG, and Stick welding specifications.")
+    assert plan.skill == "specs_compare.md"
+
+
+def test_diagram_structural_query_routes_to_diagram_structural_md():
+    """Phase W-9 — OutputType.DIAGRAM_STRUCTURAL overrides the
+    intent-default skill so the responder's system prompt carries
+    the structural-diagram body, not setup.md's configurator body."""
+    from app.agents import planner as pl
+    plan = pl.plan_query("How is the wire feeder connected to the power source?")
+    assert plan.skill == "diagram_structural.md"
+
+
+def test_diagram_spatial_query_routes_to_diagram_spatial_md():
+    """Phase W-9 — same override pattern for SVG / spatial turns."""
+    from app.agents import planner as pl
+    plan = pl.plan_query("How should I hold the gun for a vertical weld?")
+    assert plan.skill == "diagram_spatial.md"
+
+
+def test_polarity_query_routes_to_diagram_structural_md():
+    """Phase W-9 — polarity was retargeted to DIAGRAM_STRUCTURAL in
+    W-8; the skill override must follow so the responder doesn't fall
+    back to the default setup.md prompt when asked which socket."""
+    from app.agents import planner as pl
+    plan = pl.plan_query("Which socket does the ground clamp go into?")
+    assert plan.skill == "diagram_structural.md"
 
 
 def test_troubleshooting_frontmatter_parsed():

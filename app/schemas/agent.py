@@ -41,14 +41,38 @@ class Intent(str, Enum):
 
 
 class OutputType(str, Enum):
-    """Final artifact family."""
-    TEXT          = "text"
-    FLOWCHART     = "flowchart"
-    DIAGRAM       = "diagram"
-    CALCULATOR    = "calculator"
-    CONFIGURATOR  = "configurator"
-    CARD          = "card"
-    CLARIFICATION = "clarification"
+    """Final artifact family.
+
+    Phase W-7 (v3 taxonomy split) — ``DIAGRAM`` is a single umbrella
+    member that conflates two distinct problems: **topological** graphs
+    (components + relationships, best expressed as Mermaid `graph`
+    layouts) vs. **spatial** schematics (geometric layout, best
+    expressed as inline SVG with coordinates).  The split:
+
+      * ``DIAGRAM_STRUCTURAL`` — Mermaid `graph LR|TD` / `classDiagram`
+        / `erDiagram`.  Topology only, no geometry.  Hard-grounded
+        (every component label must appear in retrieval evidence — v3
+        Phase 4).
+      * ``DIAGRAM_SPATIAL`` — inline SVG with explicit `viewBox`,
+        primitives, and text labels.  Geometry + labels.  Soft-with-
+        constraints grounded (labels must be grounded; numeric values
+        verbatim when evidence provides them).
+
+    ``DIAGRAM`` is retained for one deprecation phase so older
+    persisted rows round-trip; the planner stops emitting it in W-8,
+    the responder + frontend route it as a synonym for
+    ``DIAGRAM_STRUCTURAL`` until rows age out.
+    """
+    TEXT               = "text"
+    FLOWCHART          = "flowchart"
+    DIAGRAM            = "diagram"             # deprecated post-W-8; keep for rehydration
+    DIAGRAM_STRUCTURAL = "diagram_structural"  # W-7
+    DIAGRAM_SPATIAL    = "diagram_spatial"     # W-7
+    CALCULATOR         = "calculator"
+    CONFIGURATOR       = "configurator"
+    CARD               = "card"
+    TABLE              = "table"
+    CLARIFICATION      = "clarification"
 
 
 class EventType(str, Enum):
@@ -63,6 +87,11 @@ class EventType(str, Enum):
     VERDICT       = "verdict"
     REDO          = "redo"
     BLOCK         = "block"
+    # Phase W-13 — downgrade ladder.  Emitted when a diagram-quality
+    # failure after max redos triggers a retry with a different
+    # ``expected_artifact_type`` (rung 3: adjacent subtype, or
+    # rung 4: text-with-bullets).
+    DOWNGRADE     = "downgrade"
     DONE          = "done"
     ERROR         = "error"
 
@@ -108,6 +137,58 @@ class Plan:
     clarification_question: str | None = None
     source: str = "rule"                         # "rule" | "llm" | "fallback"
     raw_question: str = ""
+    # Phase V — execution-contract flags the Verifier enforces.
+    #   requires_data_tool — the turn MUST produce at least one
+    #     ``Evidence.data_hits[]`` entry from ``required_tool_names``
+    #     (retrieval-only tools don't count; retrieval always fires
+    #     and doesn't emit data_hits).
+    #   required_tool_names — the specific tool names whose data_hit
+    #     must appear in evidence.  Non-empty iff ``requires_data_tool``.
+    #   requires_reasoning — the orchestrator must run the reasoning
+    #     skill between retrieval and the responder call.
+    #   expected_artifact_type — the verifier rejects the turn when the
+    #     responder's ``artifact_payload`` doesn't match this shape.
+    #     ``None`` for text-only turns where an artifact is optional.
+    requires_data_tool: bool = False
+    required_tool_names: list[str] = field(default_factory=list)
+    requires_reasoning: bool = False
+    expected_artifact_type: OutputType | None = None
+    # Phase W — the rule name the planner matched (e.g. "duty_cycle.math",
+    # "specs.comparison").  Surfaced in turn.trace so a trace line alone
+    # can tell which rule fired, not just which intent landed — the
+    # fastest way to diagnose planner rule-miss clusters.
+    matched_rule: str | None = None
+    # Phase W-11 — three-tier generative-artifact grounding; enforced
+    # by ``verifier_agent._generative_grounding_check``.  Values:
+    # "hard" | "soft" | "soft_with_constraints" | "n/a" (default).
+    generative_grounding: str = "n/a"
+    # Phase W-13 — the actual artifact type the response shipped with
+    # after the downgrade ladder.  Equal to ``expected_artifact_type``
+    # on the happy path; diverges only when the orchestrator had to
+    # fall back to an adjacent subtype or plain text because the
+    # verifier exhausted max redos on quality failures.
+    # The frontend reads ``effective != expected`` as the trigger for
+    # the "showing X instead of Y" note.
+    effective_artifact_type: OutputType | None = None
+
+    @property
+    def is_generative_artifact(self) -> bool:
+        """Phase W-5 (v2 I-1): the turn generates a diagram / flowchart
+        from LLM reasoning rather than retrieval grounding.  Thin
+        evidence is acceptable for these — the reasoner + responder
+        can emit Mermaid / SVG from structural understanding alone.
+
+        Phase W-7 extended the set with the two diagram subtypes:
+        structural (Mermaid graph) and spatial (inline SVG).  The
+        legacy ``DIAGRAM`` umbrella is retained during the
+        deprecation window so older plans still bypass correctly.
+        """
+        return self.expected_artifact_type in {
+            OutputType.FLOWCHART,
+            OutputType.DIAGRAM,
+            OutputType.DIAGRAM_STRUCTURAL,
+            OutputType.DIAGRAM_SPATIAL,
+        }
 
     def to_dict(self) -> dict:
         return {
@@ -121,6 +202,15 @@ class Plan:
             "clarification_question": self.clarification_question,
             "source":                 self.source,
             "raw_question":           self.raw_question,
+            "requires_data_tool":     bool(self.requires_data_tool),
+            "required_tool_names":    list(self.required_tool_names),
+            "requires_reasoning":     bool(self.requires_reasoning),
+            "expected_artifact_type": (
+                self.expected_artifact_type.value
+                if self.expected_artifact_type is not None else None
+            ),
+            "matched_rule":           self.matched_rule,
+            "generative_grounding":   self.generative_grounding,
         }
 
 
@@ -220,7 +310,11 @@ class Response:
 
 @dataclass
 class Verification:
-    """Verifier output (Prompt C)."""
+    """Verifier output (Prompt C).  Phase V adds two structural
+    invariants — ``shape_ok`` (artifact matches plan.output_type) and
+    ``tool_ok`` (plan.requires_data_tool was satisfied) — alongside
+    the existing grounding / safety signals.  Both default to True so
+    turns with no contract flags behave exactly as before."""
     action: VerdictAction
     grounded: bool
     safety_ok: bool
@@ -229,6 +323,8 @@ class Verification:
     reason: str = ""
     source: str = "rule"            # "rule" | "llm" | "fallback" | "timeout"
     latency_ms: int = 0
+    shape_ok: bool = True
+    tool_ok: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -240,6 +336,8 @@ class Verification:
             "reason":                self.reason,
             "source":                self.source,
             "latency_ms":            int(self.latency_ms),
+            "shape_ok":              bool(self.shape_ok),
+            "tool_ok":               bool(self.tool_ok),
         }
 
 
@@ -288,8 +386,21 @@ def fallback_plan(question: str, reason: str = "llm_unavailable") -> Plan:
     )
 
 
-def fallback_response(citations: list[Citation] | None = None) -> Response:
-    """Safe fallback used when the Responder fails twice.  See §7.2."""
+def fallback_response(
+    citations: list[Citation] | None = None,
+    *,
+    reason: str = "responder_unavailable",
+) -> Response:
+    """Safe fallback used when the Responder fails twice.  See §7.2.
+
+    ``reason`` is one of the Phase R tags — ``responder_unavailable``
+    (generic SDK failure), ``responder_max_tokens`` (output truncation),
+    ``responder_api_error`` (non-rate-limit APIError), or
+    ``responder_no_tool_use`` (no tool_use block / refusal).  It flows
+    through to the orchestrator, which surfaces it as an
+    ``EventType.ERROR`` with code ``llm_unavailable:<reason>`` so the
+    UI can render ErrorBlock + Retry instead of the canned paragraph.
+    """
     return Response(
         answer_text=(
             "I couldn't produce a verified answer for this question. "
@@ -299,6 +410,6 @@ def fallback_response(citations: list[Citation] | None = None) -> Response:
         artifact_payload=None,
         safety_notes=[],
         confidence_band="low",
-        unresolved=["responder_unavailable"],
+        unresolved=[reason],
         skill_used="fallback",
     )

@@ -307,21 +307,73 @@ Request body for `POST /api/sessions/:id/query_stream`.
 | `context_truncated` | bool | True when retrieval had to drop chunks to fit the budget |
 | `artifact` | `Artifact` \| null | Typed artifact; see §6.6 |
 | `matches` | `QueryMatch[]` | Top-N retrieved chunks with provenance |
+| `plan` | `PlanEventPayload` \| null | The persisted planner output — intent, output_type, skill, tool_calls plan, confidence. `null` for pre-Phase-Q rows. |
+| `verdict` | `VerdictEventPayload` \| null | The persisted verifier verdict — action, grounded, safety_ok, reason, source. `null` for pre-Phase-Q rows. |
+| `tool_calls` | `ToolInvocation[]` \| null | Tools that actually fired on the turn, in dispatch order, with the `ok` flag from the matching `tool_end`. `null` for pre-Phase-Q rows. |
+| `evidence` | `EvidenceEventPayload` \| null | Retrieval summary — chunks, data_hits, was_truncated, pages, data_pages, tool_errors. `null` for pre-Phase-Q rows. |
+| `skill_used` | string \| null | Skill filename the responder rendered (e.g. `duty_cycle.md`). |
+| `event_log` | `AgentEvent[]` \| null | Verbatim live-stream event sequence. Optional — present when `PROX_PERSIST_EVENT_LOG=1` at write time; used by the frontend hydrator for byte-identical reload parity. |
 
 ### 6.6 `Artifact` (tagged union)
 
 *Source: `app/schemas/query.py::Artifact` + `web/lib/events.ts::AgentArtifactSchema` (Zod discriminated union).*
 
-| Variant (`artifact_type`) | `content` shape | Renderer (frontend) |
+Canonical wire shape — **every writer is responsible for emitting exactly
+this shape**; see §6.6.1 for the normalisation contract.
+
+| Variant (`artifact_type`) | `content` type | `content` example |
 |---|---|---|
-| `diagram` | string (Mermaid source) | `mermaid.render(content)` |
-| `flowchart` | string (Mermaid source) | Same as diagram; branching layout |
-| `calculator` | `CalculatorArtifactPayload` dict | Interactive form (duty cycle, etc.) |
-| `configurator` | `ConfiguratorArtifactPayload` dict | Guided selector |
-| `card` | `CardArtifactPayload` dict | Labelled field list |
-| `text` | string (markdown) | `MarkdownContent` |
+| `diagram` *(deprecated — W-7)* | `string` (Mermaid source) | `"graph LR; A-->B"` |
+| `diagram_structural` *(W-7)* | `string` (Mermaid `graph` / `classDiagram` / `erDiagram` source) | `"graph LR; Feeder[Wire Feeder] -->|feeds| Torch[Gun]"` |
+| `diagram_spatial` *(W-7)* | `string` (inline SVG with `viewBox`, primitives, `<text>` labels; no `<script>` / external `href`) | `"<svg viewBox='0 0 400 300' xmlns='http://www.w3.org/2000/svg'><line x1='50' y1='250' x2='350' y2='250' stroke='black'/><text x='200' y='280'>Workpiece</text></svg>"` |
+| `flowchart` | `string` (Mermaid source) | `"flowchart TD; A[Unbox]-->B[Power]"` |
+| `calculator` | `object` (`CalculatorArtifactPayload`) | `{"current_amps": 200, "duty_cycle_percent": 25}` |
+| `configurator` | `object` (`ConfiguratorArtifactPayload`) | `{"process": "MIG", "welding_current_amps": [120, 200]}` |
+| `card` | `object` (`CardArtifactPayload`) | `{"title": "Specs", "rows": [{"label": "Max", "value": "200", "unit": "A"}]}` |
+| `table` | `object` (`TableArtifactPayload`) — `{title?: string, columns: string[], rows: string[][]}` | `{"title": "MIG vs TIG vs Stick", "columns": ["Process", "Max A"], "rows": [["MIG", "220"], ["TIG", "175"], ["Stick", "175"]]}` |
+| `text` | `string` (markdown) | `"## Setup steps\n..."` |
+
+**Diagram-subtype contract (Phase W-7):**
+
+- `diagram_structural` carries **topology only** — components + labeled relationships, expressed as Mermaid `graph LR|TD`, `classDiagram`, or `erDiagram`. No geometric coordinates. Grounded at "hard" tier (v3 Phase 4): every component label must appear in retrieval evidence.
+- `diagram_spatial` carries **geometry** — component positions, angles, distances, expressed as inline SVG. Must include an explicit `viewBox`, ≥ 1 `<text>` label, and ≥ 2 primitives (`<line>`, `<rect>`, `<circle>`, `<path>`). Sanitizer rejects `<script>`, `<foreignObject>`, external `href`, and any `on*` attribute. Grounded at "soft-with-constraints" tier: labels grounded, numeric values verbatim when evidence provides them.
+- `diagram` (legacy) is retained for one deprecation phase so older persisted rows rehydrate cleanly; the planner stops emitting it in W-8. New turns emit `diagram_structural` or `diagram_spatial`. Frontend router treats `diagram` as a synonym for `diagram_structural`.
+
+**Table invariants (Phase U):**
+
+- Every `rows[i]` has exactly `len(columns)` cells.  Misaligned rows
+  are dropped by the normaliser (logged as
+  `[prox:error] code=artifact_shape_mismatch reason=table_row_width`).
+- Cells are plain strings.  Numbers / None are coerced by the
+  normaliser (`None → ""`, `n → str(n)`).  No markdown, no links in
+  v1.
+- Directive recommends 2–6 columns and 2–8 rows for readability.
 
 Full field-level rendering guide lives in §9.
+
+### 6.6.1 Normalisation (Phase T)
+
+The responder's tool-use contract says `artifact_payload` is an `object`
+(or `null`), so Claude emits dict-shaped payloads for every artifact
+variant — including the string-shape ones (`flowchart`, `diagram`,
+`text`).  For those three variants Claude may return `{"content":
+"<source>"}`, `{"mermaid": "<source>"}`, or `{"source": "<source>"}`.
+
+The **orchestrator normalises to the canonical shape above before**:
+
+1. emitting `EventType.ARTIFACT` on the SSE stream, and
+2. persisting the row into `session_queries.artifact`.
+
+Consumers (frontend `MermaidArtifact`, history hydrator, pydantic
+`Artifact` response schema) therefore only ever see the canonical
+shape.  The normaliser accepts the fallback wrapping keys as a safety
+net but emits a `[prox:error] code=artifact_shape_mismatch` line when
+it has to unwrap — dashboards count those to catch prompt drift early.
+
+When a writer receives something it can't unwrap (e.g. `content = 42`
+on a `flowchart` turn), the normaliser returns the empty canonical
+value (`""` for string variants, `{}` for dict variants) and logs the
+mismatch.  The turn still delivers; it just renders as empty.
 
 ### 6.7 `Citation`
 
@@ -408,7 +460,7 @@ curl -s http://localhost:8000/api/health | jq .
 
 ---
 
-### 7.2 Sessions (9 endpoints)
+### 7.2 Sessions (11 endpoints)
 
 #### `GET /api/sessions?limit=N`
 
@@ -501,6 +553,31 @@ The agent orchestrator streaming endpoint. See §8 for full event catalogue.
   ```
 
 - **Called by:** `hooks/use-agent-stream.ts`.
+
+#### `GET /api/sessions/:id/memory` (Phase Y)
+
+Returns the current session-memory snapshot. Shape:
+
+```json
+{
+  "session_id": "...",
+  "namespaces": {
+    "session_state":    { "content": { ... }, "version": 3, "updated_at": "2026-04-19T..." },
+    "document_context": { "content": { ... }, "version": 1, "updated_at": "..." },
+    "user_context":     { "content": { ... }, "version": 2, "updated_at": "..." }
+  }
+}
+```
+
+- **Response 200:** Snapshot (empty `namespaces: {}` when nothing is stored — no 404). Does not assert session existence; memory is session-scoped and an empty snapshot is the honest "nothing here" answer.
+- **Privacy:** user-visible inspection of what the agent has remembered. Pairs with the DELETE endpoint so users can wipe without dropping the session.
+
+#### `DELETE /api/sessions/:id/memory` (Phase Y)
+
+Wipe every namespace for a session without deleting the session itself. Idempotent.
+
+- **Response 200:** `{ "session_id": "...", "cleared": <int> }`. Calling on an empty session returns `cleared: 0` — no 404.
+- **Cascade:** `DELETE /api/sessions/:id` already drops memory rows via the session FK `ON DELETE CASCADE` (plus a defensive explicit `DELETE FROM session_memory`). This endpoint is the targeted wipe.
 
 ---
 
@@ -724,14 +801,14 @@ All events are `{"type": "<one of the 12>", "payload": {...}}`.
 | `tool_start` | `tool`, `parallel` | A retrieval / data tool is about to run |
 | `tool_end` | `tool`, `ok`, `error?` | Tool returned (ok) or failed (with error) |
 | `evidence` | `chunks`, `pages`, `data_hits`, `data_pages`, `tool_errors`, `was_truncated` | Retrieval results consolidated |
-| `token` | `chunk` (string) | Chunk of answer text; concatenate in order |
-| `artifact` | `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact`, `skill_used`, `artifact` (see §9) | Typed artifact produced alongside the text |
+| `token` | `chunk` (string, optional); `answer_text` (string, optional, summary variant); `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact`, `skill_used` (all optional, summary variant) | Two variants. **Streaming variant**: `chunk` carries one delta to concatenate. **Summary variant**: the single end-of-turn emission for no-artifact responses — `answer_text` is the finalised body, `chunk` is absent. Clients must accept both. |
+| `artifact` | `answer_text` (string), `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact`, `skill_used`, `artifact` (see §9) | Typed artifact produced alongside the text. `answer_text` carries the prose body so clients don't need a reload round-trip. |
 | `clarification` | `intent`, `reason`, `question` | Planner needs a follow-up; stream ends here |
 | `verdict` | `action` (`accept` \| `redo` \| `clarify` \| `block`), `grounded`, `safety_ok`, `reason`, `source`, `latency_ms`, `missing_safety_notes`, `ungrounded_spans` | Verifier's decision after the draft |
 | `redo` | `reason` | Verifier rejected the draft; new attempt follows (verdict + tokens re-emitted) |
 | `block` | same as `verdict` (action=block) | Terminal block — answer withheld, confidence=low |
 | `done` | `{}` | Normal termination |
-| `error` | `message` | Pre-stream/inline error; client should surface & stop |
+| `error` | `message` (string), `retryable` (bool, optional), `code` (string, optional), `reason` (string, optional) | Pre-stream/inline error; client should surface & stop. Phase R-3: the orchestrator emits this with `code="llm_unavailable"` + `reason` ∈ {`responder_unavailable`, `responder_max_tokens`, `responder_api_error`, `responder_no_tool_use`} when the responder's LLM call fails twice — replaces the silent canned-paragraph fallback that used to land as a verdict.accept answer. Frontend renders `ErrorBlock` + Retry. |
 
 **Terminal rule:** the stream is done after `done`, `error`, `block`, or `clarification`. The server does not send anything after.
 
@@ -801,6 +878,46 @@ SSE is fragile through proxies. What we rely on:
 - Response headers include `Cache-Control: no-cache` + `X-Accel-Buffering: no`.
 
 If you add another hop (nginx, load balancer), you **must** disable response buffering at that layer. Symptoms of buffering: frames arrive in bursts of seconds, or not at all until the stream ends.
+
+### 8.8 Event-order contract (Phase V)
+
+The frontend reducer (`web/store/conversation-reducer.ts`) and the
+`AnswerBlock` status machine depend on event order, not just on per-event
+shape. The orchestrator pins the following partial order on every turn;
+a refactor that breaks it must update both this section and
+`tests/agents/test_event_order_contract.py` (which is the executable
+contract).
+
+**Happy path** — grounded answer with an artifact:
+
+```
+PLAN → TOOL_START* → TOOL_END* → EVIDENCE → [TOKEN(stage=reasoning)?] → VERDICT → ARTIFACT → DONE
+```
+
+**Variants:**
+
+| Branch | Sequence (after EVIDENCE) |
+| --- | --- |
+| Plain text answer | `[TOKEN(stage=reasoning)?] → VERDICT → TOKEN → DONE` |
+| Reasoning skipped | identical with the bracketed event omitted (Plan's `requires_reasoning=false`) |
+| Verifier REDO     | `… → VERDICT(redo) → REDO → VERDICT → ARTIFACT/TOKEN → DONE` |
+| Verifier BLOCK    | `… → VERDICT(block) → BLOCK → ARTIFACT/TOKEN → DONE` |
+| Thin evidence     | `… → CLARIFICATION → DONE` (no VERDICT, no answer event) |
+| Planner clarify   | `PLAN → CLARIFICATION → DONE` (retrieval + verifier skipped) |
+| Responder failure | `… → ERROR → DONE` (no VERDICT, no answer event) |
+
+**Invariants enforced by the test:**
+
+1. `PLAN` is always first.
+2. `DONE` is always last.
+3. `TOOL_START` / `TOOL_END` events fall strictly between `PLAN` and `EVIDENCE`.
+4. The reasoning `TOKEN` (`payload.stage="reasoning"`) — when present — falls strictly between `EVIDENCE` and the final `VERDICT`/`TOKEN`/`ARTIFACT`.
+5. `DONE.payload.budget.stages[]` always contains entries for `planner`, `retrieval`, and `verifier` on the happy path (per-stage timings used by ThinkingTrail).
+
+The reasoning `TOKEN` is the only non-final `TOKEN` event the reducer
+needs to handle; it is routed to a dedicated `reasoning` part instead of
+the answer body so the thinking trace doesn't bleed into the prose
+shown to the user.
 
 ---
 

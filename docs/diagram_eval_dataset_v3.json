@@ -1,0 +1,148 @@
+{
+  "_description": "Phase W-15 (v3 final) — seed questions for the diagram-subtype eval.  Covers the three subtypes introduced by W-7 (flowchart / diagram_structural / diagram_spatial) with per-question quality labels.  Combine with omnipro220_eval_dataset_v2.json by passing `--dataset` pointing at a merged file, or use this in isolation to spot-check diagram routing.",
+  "_authored": "2026-04-19",
+  "_schema_version": "v3-diagram-seed",
+  "questions": [
+    {
+      "id": "diag-flow-01",
+      "category": "troubleshooting",
+      "question": "My wire is not feeding — walk me through troubleshooting.",
+      "expected_intent": "troubleshooting",
+      "expected_output_type": "flowchart",
+      "expected_subtype": "flowchart",
+      "expected_min_node_count": 6,
+      "pages": [19, 20, 21]
+    },
+    {
+      "id": "diag-flow-02",
+      "category": "setup",
+      "question": "Step-by-step flowchart for setting up the welder.",
+      "expected_intent": "setup",
+      "expected_output_type": "flowchart",
+      "expected_subtype": "flowchart",
+      "expected_min_node_count": 8,
+      "pages": [12, 13]
+    },
+    {
+      "id": "diag-flow-03",
+      "category": "troubleshooting",
+      "question": "The LCD won't light — flowchart the diagnosis.",
+      "expected_intent": "troubleshooting",
+      "expected_output_type": "flowchart",
+      "expected_subtype": "flowchart",
+      "expected_min_node_count": 6,
+      "pages": [22]
+    },
+
+    {
+      "id": "diag-struct-01",
+      "category": "setup",
+      "question": "How is the wire feeder connected to the power source?",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_structural",
+      "expected_subtype": "structural",
+      "expected_min_component_count": 4,
+      "expected_labels": ["power source", "wire feeder", "gun", "ground clamp"],
+      "expected_relationships": ["feeds", "grounds", "carries"],
+      "pages": [5, 6]
+    },
+    {
+      "id": "diag-struct-02",
+      "category": "setup",
+      "question": "Show me the components of the MIG torch.",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_structural",
+      "expected_subtype": "structural",
+      "expected_min_component_count": 4,
+      "expected_labels": ["contact tip", "nozzle", "liner", "trigger"],
+      "pages": [8]
+    },
+    {
+      "id": "diag-struct-03",
+      "category": "setup",
+      "question": "Which socket does the ground clamp go into for DCEP?",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_structural",
+      "expected_subtype": "structural",
+      "expected_min_component_count": 4,
+      "expected_labels": ["power source", "ground clamp", "electrode", "workpiece"],
+      "pages": [10, 11]
+    },
+    {
+      "id": "diag-struct-04",
+      "category": "setup",
+      "question": "Block diagram of the shielding gas plumbing.",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_structural",
+      "expected_subtype": "structural",
+      "expected_min_component_count": 5,
+      "expected_labels": ["cylinder", "regulator", "hose", "torch"],
+      "pages": [14]
+    },
+
+    {
+      "id": "diag-spatial-01",
+      "category": "technique",
+      "question": "How should I hold the gun for a vertical-up MIG weld?",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_spatial",
+      "expected_subtype": "spatial",
+      "expected_labels": ["gun", "workpiece", "travel direction"],
+      "expected_geometric_constraints": ["5-15° push angle", "vertical-up direction"],
+      "pages": [30, 31]
+    },
+    {
+      "id": "diag-spatial-02",
+      "category": "technique",
+      "question": "What push angle should I use for MIG?",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_spatial",
+      "expected_subtype": "spatial",
+      "expected_labels": ["gun", "workpiece"],
+      "expected_geometric_constraints": ["5-15° push angle"],
+      "pages": [30]
+    },
+    {
+      "id": "diag-spatial-03",
+      "category": "technique",
+      "question": "How far should the contact tip be from the workpiece?",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_spatial",
+      "expected_subtype": "spatial",
+      "expected_labels": ["contact tip", "workpiece", "stickout"],
+      "expected_geometric_constraints": ["3/8 to 1/2 inch stickout"],
+      "pages": [29]
+    },
+    {
+      "id": "diag-spatial-04",
+      "category": "technique",
+      "question": "Body position for overhead welding.",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_spatial",
+      "expected_subtype": "spatial",
+      "expected_labels": ["welder", "workpiece", "arc direction"],
+      "pages": [33]
+    },
+    {
+      "id": "diag-spatial-05",
+      "category": "technique",
+      "question": "TIG torch angle and filler rod placement for a butt weld.",
+      "expected_intent": "setup",
+      "expected_output_type": "diagram_spatial",
+      "expected_subtype": "spatial",
+      "expected_labels": ["torch", "filler rod", "workpiece"],
+      "expected_geometric_constraints": ["15° back lead", "filler from opposite direction"],
+      "pages": [34]
+    },
+
+    {
+      "id": "diag-ambig-01",
+      "category": "technique",
+      "question": "How is the torch connected, and how do I hold it for overhead welding?",
+      "expected_intent": "setup",
+      "expected_output_type": "text",
+      "should_clarify": true,
+      "_note": "Phase W-8 ambiguity detector — both structural ('connected') and spatial ('hold it') cues fire; planner emits subtype-disambiguation clarify."
+    }
+  ]
+}

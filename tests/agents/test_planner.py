@@ -78,9 +78,12 @@ def test_tool_calls_flag_parallel():
 
 
 def test_skill_filename_matches_intent():
+    # Phase W-9 — polarity queries route to diagram_structural.md
+    # via the OutputType override (polarity is wiring topology), not
+    # setup.md.  Non-polarity setup queries still hit setup.md.
     mapping = {
         "My wire is not feeding":                      "troubleshooting.md",
-        "What polarity for flux-cored?":              "setup.md",
+        "What polarity for flux-cored?":              "diagram_structural.md",
         "What is the MIG duty cycle at 200 A?":       "duty_cycle.md",
         "What PPE is needed?":                         "safety.md",
         "Show me the polarity diagram":                "image_explainer.md",

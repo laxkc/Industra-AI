@@ -32,6 +32,8 @@ from app.schemas.agent import (
     Evidence,
     EvidenceChunk,
     EvidenceDataHit,
+    Intent,
+    OutputType,
     Plan,
     Response,
     fallback_response,
@@ -72,8 +74,14 @@ RESPONDER_TOOL: dict = {
             "artifact_payload": {
                 "type": ["object", "null"],
                 "description": (
-                    "Artifact-specific payload (calculator fields, configurator rows, "
-                    "mermaid source, image path, card rows). Null for plain text answers."
+                    "Artifact-specific payload whose shape is dictated by "
+                    "OUTPUT_SHAPE in the user message. Examples:\n"
+                    "  - flowchart / diagram → {content: '<mermaid source>'}\n"
+                    "  - calculator → {current_amps, duty_cycle_percent, welding_minutes, rest_minutes, input_voltage, process}\n"
+                    "  - configurator → {process, input_voltage, welding_current_amps:[lo,hi], wire_feed_speed_ipm:[lo,hi], gas_flow:{scfh_min, scfh_max}, consumable_type, machine_controlled?, note?}\n"
+                    "  - card → {title, rows:[{label, value, unit?}]}\n"
+                    "  - table → {title, columns:['<header>','<header>'], rows:[['<cell>','<cell>'], …]}  (row length = column count)\n"
+                    "Null for plain text answers."
                 ),
             },
             "safety_notes": {
@@ -114,17 +122,38 @@ def _render_data_hit(h: EvidenceDataHit) -> str:
     )
 
 
-def render_evidence_block(evidence: Evidence, question: str) -> str:
+def render_evidence_block(
+    evidence: Evidence,
+    question: str,
+    *,
+    output_type: "OutputType | str | None" = None,
+    intent: "Intent | str | None" = None,
+) -> str:
     """
     Render the evidence as a deterministic prompt block.
 
     Order:
-      1. DATA_HITS (authoritative, verbatim values)
-      2. CHUNKS (retrieved text + figure chunks)
-      3. TOOL_ERRORS (transparency about MISS / OUT_OF_RANGE so the
+      1. OUTPUT_SHAPE (Phase S — tells Claude what to put in
+         ``answer_text`` vs ``artifact_payload`` for this turn's
+         OutputType).
+      2. DATA_HITS (authoritative, verbatim values)
+      3. CHUNKS (retrieved text + figure chunks)
+      4. TOOL_ERRORS (transparency about MISS / OUT_OF_RANGE so the
          Responder knows what was tried)
+
+    Parameters
+    ----------
+    output_type / intent
+        When present, prepend an explicit output-shape directive so
+        Claude can't misinterpret a flowchart request as a configurator
+        (the shape the bare skill body used to assume).  Optional for
+        back-compat with call sites that still pass positional args.
     """
     parts: list[str] = []
+    shape = _render_output_shape_directive(output_type, intent)
+    if shape:
+        parts.append(shape)
+        parts.append("")
     if evidence.data_hits:
         parts.append("DATA_HITS (prefer these authoritative values):")
         for h in evidence.data_hits:
@@ -142,6 +171,130 @@ def render_evidence_block(evidence: Evidence, question: str) -> str:
         parts.append("")
     parts.append(f"QUESTION: {question}")
     return "\n".join(parts)
+
+
+def _render_output_shape_directive(
+    output_type: "OutputType | str | None",
+    intent: "Intent | str | None",
+) -> str:
+    """Phase S — per-``OutputType`` shape instructions.
+
+    Without this the skill prompts (which were written for one default
+    shape each, e.g. setup.md → configurator) silently disagree with
+    the planner's decision when it picks a different OutputType for the
+    same intent (setup → flowchart, say).  Claude sees a configurator-
+    shaped system prompt + a flowchart-shaped request and produces
+    something ``_parse_tool_output`` rejects.
+
+    The directive is text-only so it can coexist with the existing
+    skill prompts without requiring per-skill rewrites.  Each variant
+    spells out what goes in ``answer_text`` and what (if anything)
+    goes in ``artifact_payload``.
+    """
+    ot = output_type.value if hasattr(output_type, "value") else (output_type or "")
+    intent_v = intent.value if hasattr(intent, "value") else (intent or "")
+    if not ot:
+        return ""
+
+    header = f"OUTPUT_SHAPE: OutputType={ot}"
+    if intent_v:
+        header += f" · Intent={intent_v}"
+
+    common = (
+        "- `answer_text` is always required and non-empty.  Even when an "
+        "artifact carries the main payload, `answer_text` MUST have a "
+        "one-sentence summary (≤ 40 words) of what the artifact shows."
+    )
+
+    if ot == "flowchart":
+        body = (
+            "Return `artifact_payload` as an object with a single `content` "
+            "string key: `{\"content\": \"flowchart TD; A[Step 1]-->B[Step 2]; ...\"}`.  "
+            "Use `flowchart TD;` (top-down) with nodes labelled A, B, C… and "
+            "step text in square brackets.  Keep it to 6–12 nodes, one action "
+            "per node, imperative mood.  Do NOT use the `mermaid` key — only "
+            "`content`.  Quote page numbers in `answer_text` for every cited step.\n"
+            f"{common}"
+        )
+    elif ot in ("diagram", "diagram_structural"):
+        # W-7: DIAGRAM and DIAGRAM_STRUCTURAL share the same Mermaid
+        # directive until W-9 splits them with subtype-specific
+        # guidance.  Structural = topology (components + relationships);
+        # legacy DIAGRAM is treated as structural for backward compat.
+        body = (
+            "Return `artifact_payload` as an object with a single `content` "
+            "string key: `{\"content\": \"graph LR; ...\"}`.  Use `graph LR` / "
+            "`graph TD` as appropriate; reference parts of the machine verbatim "
+            "from the manual.  Do NOT use the `mermaid` key — only `content`.\n"
+            f"{common}"
+        )
+    elif ot == "diagram_spatial":
+        # W-7 stub: spatial diagrams emit inline SVG.  W-9 extends
+        # this with coordinate-frame guidance, primitive allow-list,
+        # and label-placement rules; for now we hand Claude a minimal
+        # directive so the subtype round-trips end-to-end.
+        body = (
+            "Return `artifact_payload` as an object with a single `content` "
+            "string key carrying a self-contained inline SVG document: "
+            "`{\"content\": \"<svg viewBox='0 0 400 300' xmlns='http://www.w3.org/2000/svg'>…</svg>\"}`.  "
+            "The SVG must have an explicit `viewBox`, at least one `<text>` "
+            "label, and no external references (no `<image href>`, no "
+            "`<script>`).  Label every visible component by name.\n"
+            f"{common}"
+        )
+    elif ot == "calculator":
+        body = (
+            "Put the computed result in `artifact_payload` with the keys "
+            "documented by the `run_calculator` tool — e.g. "
+            "`{current_amps, duty_cycle_percent, welding_minutes, "
+            "rest_minutes, input_voltage, process, machine_model}`.  Quote "
+            "every numeric value from a `data_hits[]` entry verbatim.\n"
+            f"{common}"
+        )
+    elif ot == "configurator":
+        body = (
+            "Put the settings rows in `artifact_payload` with keys such as "
+            "`{process, input_voltage, welding_current_amps:[lo,hi], "
+            "wire_feed_speed_ipm:[lo,hi], gas_flow:{scfh_min, scfh_max}, "
+            "consumable_type, machine_controlled?, note?}`.  If a value "
+            "is machine-controlled per the manual, set `machine_controlled=true` "
+            "and explain in `note` — never invent a number.\n"
+            f"{common}"
+        )
+    elif ot == "card":
+        body = (
+            "Put the card body in `artifact_payload` with "
+            "`{title, rows:[{label, value, unit?}]}`.  One row per fact.  "
+            "Quote every value verbatim from evidence.\n"
+            f"{common}"
+        )
+    elif ot == "table":
+        body = (
+            "Return `artifact_payload` as an object with three keys: "
+            "`{\"title\": \"<≤ 60-char title>\", "
+            "\"columns\": [\"<≤ 6 short headers>\"], "
+            "\"rows\": [[\"<cell strings…>\"], …]}`.  "
+            "Every row array MUST have exactly `len(columns)` entries — "
+            "the backend drops misaligned rows.  Cells are plain strings; "
+            "no markdown, no links.  Prefer 2–6 columns and 2–8 rows.  "
+            "One row per compared entity; one column per attribute.  "
+            "Do NOT use `{headers, data}`, `{table: [[...]]}`, or any "
+            "other wrapping — only the three keys above.  `answer_text` "
+            "is a ≤ 40-word prose summary of what the table shows.\n"
+            f"{common}"
+        )
+    elif ot == "clarification":
+        body = (
+            "The turn is a clarification — `answer_text` is a short "
+            "question asking what's missing; `artifact_payload` is null."
+        )
+    else:  # text and any unexpected variant
+        body = (
+            "Plain prose only.  `artifact_payload` is null.  Keep the answer "
+            "concise and cite page numbers for every claim."
+            "\n" + common
+        )
+    return header + "\n" + body
 
 
 # ── Response parsing ────────────────────────────────────────────────────────
@@ -166,12 +319,18 @@ def _coerce_citation(raw: Any, default_tool: str) -> Citation | None:
 
 
 def _parse_tool_output(raw: dict, skill_filename: str) -> Response | None:
-    """Validate + coerce the tool_input dict into a :class:`Response`."""
+    """Validate + coerce the tool_input dict into a :class:`Response`.
+
+    Phase S: when Claude produces a valid ``artifact_payload`` (e.g. a
+    Mermaid flowchart source) but leaves ``answer_text`` empty, we
+    synthesise a stub summary instead of rejecting the response.  The
+    old strict check was dropping legitimate flowchart/diagram answers
+    into the responder's fallback path even though the artifact was
+    perfectly renderable.
+    """
     if not isinstance(raw, dict):
         return None
-    answer_text = raw.get("answer_text")
-    if not isinstance(answer_text, str) or not answer_text.strip():
-        return None
+
     citations_raw = raw.get("citations") or []
     citations: list[Citation] = []
     for c in citations_raw:
@@ -186,6 +345,20 @@ def _parse_tool_output(raw: dict, skill_filename: str) -> Response | None:
     artifact_payload = raw.get("artifact_payload")
     if artifact_payload is not None and not isinstance(artifact_payload, dict):
         artifact_payload = None
+
+    answer_text_raw = raw.get("answer_text")
+    answer_text = answer_text_raw.strip() if isinstance(answer_text_raw, str) else ""
+
+    # Neither prose nor artifact → genuine bad output, reject.
+    if not answer_text and not artifact_payload:
+        return None
+
+    # Artifact present but prose missing — accept, synthesise a stub
+    # summary so downstream CitedMarkdown has something to render
+    # beneath the artifact slot.  The frontend also has its own empty-
+    # fallback pill (Phase P §Phase-4) but a useful stub is better.
+    if not answer_text and artifact_payload:
+        answer_text = "See the artifact below for the detailed answer."
 
     safety_notes = [str(s) for s in (raw.get("safety_notes") or []) if s]
     unresolved   = [str(s) for s in (raw.get("unresolved") or []) if s]
@@ -221,48 +394,105 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
     skill = _skills.get_skill(plan.skill) or _skills.default_skill()
     system_prompt = _skills.render_system_prompt(skill)
 
-    user_message = render_evidence_block(evidence, plan.raw_question or "")
+    user_message = render_evidence_block(
+        evidence, plan.raw_question or "",
+        output_type=plan.output_type, intent=plan.intent,
+    )
     if hint:
         user_message = (
             f"{user_message}\n\nVERIFIER HINT (address before submitting):\n{hint}"
         )
 
-    # First attempt
-    raw = _llm.call_tool_use(
+    def _effective_reason(result: "_llm.ToolCallResult", parsed_ok: bool) -> str:
+        """Derive the precise failure tag for one attempt.
+
+        When the LLM call succeeded (``TOOL_CALL_OK``) but ``_parse_tool_output``
+        rejected the tool_use block's ``input`` (missing/empty
+        ``answer_text``, wrong types, etc.), treat the attempt as
+        ``bad_output`` — distinct from "no tool_use block at all" and
+        from "max_tokens truncation".  Without this branch the
+        fallback's ``reason_tag`` falls to the generic
+        ``responder_unavailable`` and the frontend can't render a
+        specific message.
+        """
+        if result.reason == _llm.TOOL_CALL_OK and not parsed_ok:
+            return "responder_bad_output"
+        return result.reason
+
+    # First attempt — skill's declared token cap.
+    result = _llm.call_tool_use_detailed(
         system=system_prompt,
         user=user_message,
         tool=RESPONDER_TOOL,
         max_tokens=skill.token_cap,
         temperature=0.2,
     )
-    resp = _parse_tool_output(raw, skill.filename) if raw is not None else None
+    resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
     if resp is not None:
         return resp
 
-    # Repair retry — re-send with an explicit instruction.
+    # Phase R-2: if the first call truncated mid-tool_use, retry once
+    # with a widened budget before falling through to the repair path.
+    # Cap the widened budget at 2048 to protect downstream latency.
+    last_reason = _effective_reason(result, parsed_ok=False)
+    if result.truncated:
+        widened = min(max(skill.token_cap * 3, 1200), 2048)
+        result = _llm.call_tool_use_detailed(
+            system=system_prompt,
+            user=user_message,
+            tool=RESPONDER_TOOL,
+            max_tokens=widened,
+            temperature=0.0,
+        )
+        resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
+        if resp is not None:
+            return resp
+        last_reason = _effective_reason(result, parsed_ok=False)
+
+    # Repair retry — re-send with an explicit instruction.  Uses the
+    # widened budget when the prior attempt truncated so the repair
+    # pass doesn't truncate the same way.
     repair_user = (
         user_message
         + "\n\nYour previous response was not valid. "
           "Return ONLY the submit_response tool call with valid fields. "
           "answer_text must be non-empty and citations must be a list."
     )
-    raw = _llm.call_tool_use(
+    repair_max_tokens = (
+        min(max(skill.token_cap * 3, 1200), 2048)
+        if last_reason == _llm.TOOL_CALL_TRUNCATED
+        else skill.token_cap
+    )
+    result = _llm.call_tool_use_detailed(
         system=system_prompt,
         user=repair_user,
         tool=RESPONDER_TOOL,
-        max_tokens=skill.token_cap,
+        max_tokens=repair_max_tokens,
         temperature=0.0,
     )
-    resp = _parse_tool_output(raw, skill.filename) if raw is not None else None
+    resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
     if resp is not None:
         return resp
+    last_reason = _effective_reason(result, parsed_ok=False)
 
-    # Safe fallback — surface retrieved pages even when Claude is unavailable.
-    logger.warning("Responder fell through to safe fallback for skill=%s", skill.filename)
+    # Safe fallback — surface retrieved pages even when Claude is
+    # unavailable.  The reason tag tells the orchestrator (R-3) which
+    # ``EventType.ERROR`` code to emit so the UI can show a useful
+    # message instead of the canned paragraph.
+    reason_tag = {
+        _llm.TOOL_CALL_TRUNCATED:  "responder_max_tokens",
+        _llm.TOOL_CALL_ERROR:      "responder_api_error",
+        _llm.TOOL_CALL_NO_TOOLUSE: "responder_no_tool_use",
+        "responder_bad_output":    "responder_bad_output",
+    }.get(last_reason, "responder_unavailable")
+    logger.warning(
+        "Responder fell through to safe fallback for skill=%s reason=%s",
+        skill.filename, reason_tag,
+    )
     fallback_cites: list[Citation] = []
     for c in evidence.chunks[:6]:
         fallback_cites.append(Citation(
             page=c.page_number, section=c.section_heading,
             chunk_id=c.chunk_id, source_tool=c.source_tool,
         ))
-    return fallback_response(citations=fallback_cites)
+    return fallback_response(citations=fallback_cites, reason=reason_tag)

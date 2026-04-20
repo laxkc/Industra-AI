@@ -33,6 +33,7 @@ STAGE_BUDGETS_MS: dict[str, int] = {
     "planner":   300,
     "retrieval": 400,
     "context":    50,
+    "reasoning": 400,
     "responder_first_token": 400,
     "responder_full":        600,
     "verifier":  300,

@@ -33,7 +33,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover — import-cycle shim
+    from app.agents._memory import MemorySnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -106,9 +109,24 @@ def data_versions() -> dict[str, int]:
     return out
 
 
+# ── Memory version helpers (Phase Y-12) ─────────────────────────────────────
+
+def memory_versions_read(snap: "MemorySnapshot | None") -> dict[str, int]:
+    """Extract ``{namespace: version}`` from a memory snapshot.
+
+    A deterministic replay needs to know which *versions* of each
+    namespace the planner / reasoner saw — not just which namespaces
+    were loaded.  A later write bumps the version; without this map the
+    replay would silently see the newer content.
+    """
+    if snap is None or not snap.namespaces:
+        return {}
+    return {name: int(entry.version) for name, entry in snap.namespaces.items()}
+
+
 # ── Public collector ────────────────────────────────────────────────────────
 
-def snapshot() -> dict[str, Any]:
+def snapshot(memory: "MemorySnapshot | None" = None) -> dict[str, Any]:
     """Compact reproducibility dict attached to every :class:`TurnResult`.
 
     Shape::
@@ -116,11 +134,18 @@ def snapshot() -> dict[str, Any]:
         {
             "prompts":   {"skill:safety.md": "1", "planner": "a1b2c3d4", ...},
             "data":      {"data:synonyms.json": 1, ...},
+            "memory":    {"versions_read": {"session_state": 3, ...}},
             "schema_version": 1,
         }
+
+    ``memory`` is the snapshot the orchestrator loaded in Step 0 — its
+    namespace versions are pinned so frozen-mode replays resolve reads
+    to the exact row-versions the live turn saw.  Omitted (empty map)
+    when memory is off or the session had no namespaces.
     """
     return {
         "prompts":        prompt_versions(),
         "data":           data_versions(),
+        "memory":         {"versions_read": memory_versions_read(memory)},
         "schema_version": 1,
     }

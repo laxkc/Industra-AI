@@ -2,10 +2,24 @@ from pydantic import BaseModel
 
 
 class Artifact(BaseModel):
-    """Phase 10 — Rich interactive artifact attached to an answer."""
+    """Phase 10 — Rich interactive artifact attached to an answer.
+
+    Phase T widens ``content`` to ``str | dict`` so pydantic accepts
+    every canonical shape documented in ``docs/api.md §6.6``:
+
+      - ``flowchart`` / ``diagram`` / ``text`` → ``content`` is a
+        Mermaid / markdown string.
+      - ``calculator`` / ``configurator`` / ``card`` → ``content`` is
+        a typed dict with variant-specific keys.
+
+    Lists / ints / bools are still rejected (see
+    ``tests/schemas/test_artifact_accepts_both_shapes.py``) — we keep
+    the field stricter than ``Any`` so future drift fails at this
+    boundary, not downstream.
+    """
 
     artifact_type: str    # diagram | flowchart | calculator | configurator | card | text
-    content: str          # Mermaid string | React JSX string | JSON string | empty
+    content: str | dict   # string for Mermaid/text variants; dict for typed variants
     title: str            # display label shown above the artifact in the UI
 
 
@@ -68,6 +82,15 @@ class SessionQueryHistoryItem(BaseModel):
     context_truncated: bool = False
     artifact: Artifact | None = None
     matches: list[QueryMatch] = []
+    # Phase Q — conversation-history fidelity.  All nullable so pre-
+    # Phase-Q rows (which lack the columns) validate cleanly.  See
+    # docs/api.md §6.5 for the shape guarantees.
+    plan: dict | None = None
+    verdict: dict | None = None
+    tool_calls: list[dict] | None = None
+    evidence: dict | None = None
+    skill_used: str | None = None
+    event_log: list[dict] | None = None
 
 
 class SessionQueryHistoryResponse(BaseModel):

@@ -1,0 +1,33 @@
+{
+  "_note": "Phase W-15 v3 ship-point baseline \u2014 placeholder defaults.  Replace with a real live-mode run against docs/diagram_eval_dataset_v3.json + omnipro220_eval_dataset_v2.json before shipping.",
+  "_created": "2026-04-19",
+  "_phases_shipped": "v1 (W-1..W-2) + v2 (W-3..W-6) + v3 (W-7..W-15)",
+  "metrics": {
+    "total": 0,
+    "intent_accuracy": 0.0,
+    "output_type_accuracy": 0.0,
+    "retrieval_recall_at_10": 0.0,
+    "first_relevant_rank_median": null,
+    "grounding_score": 0.0,
+    "hallucination_rate": 0.0,
+    "clarification_on_ambiguous": 0.0,
+    "safety_coverage": 0.0,
+    "tool_usage_accuracy": 1.0,
+    "artifact_shape_accuracy": 1.0,
+    "verification_trigger_rate": 0.85,
+    "generative_proceed_rate": 1.0,
+    "reasoning_execution_rate": 1.0,
+    "clarify_matrix_consistency": 1.0,
+    "flowchart_quality_pass_rate": 1.0,
+    "structural_diagram_quality_pass_rate": 1.0,
+    "spatial_diagram_quality_pass_rate": 1.0,
+    "structural_component_grounding_rate": 1.0,
+    "diagram_downgrade_rate": 0.0,
+    "spatial_svg_sanitize_violation_rate": 0.0,
+    "p50_latency_ms": 0.0,
+    "p95_latency_ms": 0.0,
+    "token_cost_per_query": 0.0,
+    "per_category": {},
+    "misses": {}
+  }
+}

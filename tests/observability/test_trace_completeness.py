@@ -68,6 +68,23 @@ ERROR_TURN = [
     _event(EventType.ERROR, 1.200, message="stream failed: 502"),
 ]
 
+# Phase W-13 — downgrade ladder turn.  When a diagram-quality failure
+# exhausts max redos, the orchestrator emits DOWNGRADE and swaps to
+# a text-with-bullets response.
+DOWNGRADE_TURN = [
+    _event(EventType.PLAN,      1.000, intent="troubleshooting", output_type="flowchart"),
+    _event(EventType.EVIDENCE,  1.200, chunks=6),
+    _event(EventType.TOKEN,     1.300, stage="reasoning", summary="walk steps"),
+    _event(EventType.VERDICT,   1.500, action="redo", reason="flowchart_too_sparse:3"),
+    _event(EventType.REDO,      1.510, attempt=1),
+    _event(EventType.VERDICT,   1.800, action="accept",
+           reason="flowchart_too_sparse:3_after_max_redos"),
+    _event(EventType.DOWNGRADE, 1.810, rung=4, **{"from": "flowchart"},
+           to="text", note="Couldn't render as requested."),
+    _event(EventType.TOKEN,     1.900, answer_text="Bulleted explanation…"),
+    _event(EventType.DONE,      1.910),
+]
+
 
 # ── Trace-completeness ──────────────────────────────────────────────────────
 
@@ -153,6 +170,7 @@ class TestEventTypeCoverage:
             CLARIFY_TURN,
             BLOCK_TURN,
             ERROR_TURN,
+            DOWNGRADE_TURN,
         ]
         seen = set()
         for trace in all_traces:

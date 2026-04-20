@@ -157,13 +157,66 @@ def delete_session(session_id: str) -> None:
             raise HTTPException(status_code=404, detail="Session not found")
 
         # Explicit cascade: jobs → documents → session_queries → session
+        # session_memory cascades automatically via ``ON DELETE CASCADE``
+        # on the FK (see app/models/schema.py Y-1); explicit DELETE here
+        # is redundant but defensive when the DB lacks cascade support.
         conn.execute(
             "DELETE FROM jobs WHERE document_id IN (SELECT id FROM documents WHERE session_id = %s)",
             (session_id,),
         )
         conn.execute("DELETE FROM documents WHERE session_id = %s", (session_id,))
         conn.execute("DELETE FROM session_queries WHERE session_id = %s", (session_id,))
+        conn.execute("DELETE FROM session_memory WHERE session_id = %s", (session_id,))
         conn.execute("DELETE FROM sessions WHERE id = %s", (session_id,))
+
+
+# ── Phase Y-12: session memory privacy endpoints ─────────────────────────────
+# GET returns the full snapshot for user-visible inspection (so a user
+# can see what's stored about them).  DELETE lets them wipe it on demand
+# without deleting the whole session.  Neither endpoint reads across
+# sessions — Layer-1 session-scope isolation is the primary privacy
+# guarantee.
+
+@router.get("/{session_id}/memory")
+def get_session_memory(session_id: str) -> dict:
+    """Return the current memory snapshot for ``session_id``.
+
+    Shape:
+        {
+          "session_id": str,
+          "namespaces": {
+            <ns>: { "content": {...}, "version": int, "updated_at": str? }
+          }
+        }
+
+    Empty dict under ``namespaces`` when no memory has been written.
+    Does NOT verify the session exists — memory is session-scoped
+    and an empty result is the honest answer for an unknown id.
+    """
+    from app.agents import _memory  # noqa: PLC0415
+    snap = _memory.view(session_id)
+    return {
+        "session_id": session_id,
+        "namespaces": {
+            name: {
+                "content":    entry.content,
+                "version":    entry.version,
+                "updated_at": entry.updated_at_iso,
+            }
+            for name, entry in (snap.namespaces or {}).items()
+        },
+    }
+
+
+@router.delete("/{session_id}/memory", status_code=200)
+def clear_session_memory(session_id: str) -> dict:
+    """Wipe all memory namespaces for a session without deleting the
+    session itself.  Returns ``{"cleared": <n>}`` where n is the row
+    count removed.  Idempotent — calling on an empty session returns
+    ``{"cleared": 0}``."""
+    from app.agents import _memory  # noqa: PLC0415
+    n = _memory.clear(session_id)
+    return {"session_id": session_id, "cleared": int(n)}
 
 
 # ── GET /sessions/{session_id}/documents ─────────────────────────────────────
@@ -288,7 +341,9 @@ def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
             """
             SELECT id, session_id, document_id, question, answer, status, created_at,
                    confidence, pages_cited, sections_cited, has_diagrams,
-                   image_paths, context_truncated, artifact, matches
+                   image_paths, context_truncated, artifact, matches,
+                   plan_json, verdict_json,
+                   tool_calls, evidence, skill_used, event_log
             FROM session_queries
             WHERE session_id = %s
             ORDER BY created_at ASC
@@ -327,6 +382,13 @@ def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
                 context_truncated=bool(r["context_truncated"]),
                 artifact=_parse_json(r["artifact"], None),
                 matches=_parse_json(r["matches"], []),
+                # Phase Q — faithful trail for reload parity.
+                plan=_parse_json(r.get("plan_json"), None),
+                verdict=_parse_json(r.get("verdict_json"), None),
+                tool_calls=_parse_json(r.get("tool_calls"), None),
+                evidence=_parse_json(r.get("evidence"), None),
+                skill_used=r.get("skill_used"),
+                event_log=_parse_json(r.get("event_log"), None),
             )
             for r in rows
         ],
@@ -359,13 +421,16 @@ async def orchestrator_stream_query(
         ).fetchone()
         if not session_row:
             raise HTTPException(status_code=404, detail="Session not found")
-    if not body.document_ids:
-        raise HTTPException(status_code=400, detail="At least one document_id is required.")
     question = body.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Question must not be empty.")
 
-    primary_doc_id = body.document_ids[0]
+    # Phase Y-8 — document_ids may be empty when the session has a
+    # ``document_context.current_document_id`` from a prior turn; the
+    # orchestrator backfills from memory.  If memory is also empty the
+    # retrieval stage returns thin evidence and the verifier surfaces
+    # the real error through the normal event stream.
+    primary_doc_id = body.document_ids[0] if body.document_ids else None
 
     async def event_stream():
         # Run the orchestrator in a thread so the synchronous LLM / retrieval
@@ -415,13 +480,62 @@ async def orchestrator_stream_query(
             # artifact payload as-is (JSONB) instead of JSON-stringifying
             # it inside ``content``.  Frontend ArtifactRouter dispatches
             # on ``artifact_type`` and consumes the typed dict directly.
+            # Phase T: run through the canonical normaliser so persisted
+            # ``content`` matches the shape documented in docs/api.md
+            # §6.6 — str for flowchart/diagram/text, dict for
+            # calculator/configurator/card.  The pydantic ``Artifact``
+            # response model can then validate every reload without 500s.
             artifact_payload = None
             if result.response and result.response.artifact_payload is not None:
-                artifact_payload = {
-                    "artifact_type": result.plan.output_type.value,
-                    "content":       result.response.artifact_payload,
-                    "title":         f"{result.plan.intent.value.title()} — {result.plan.output_type.value}",
-                }
+                from app.schemas.artifact_normalise import normalise_artifact  # noqa: PLC0415
+                canonical = normalise_artifact(
+                    result.plan.output_type,
+                    result.response.artifact_payload,
+                )
+                if canonical is not None:
+                    artifact_payload = {
+                        "artifact_type": result.plan.output_type.value,
+                        "content":       canonical,
+                        "title":         f"{result.plan.intent.value.title()} — {result.plan.output_type.value}",
+                    }
+
+            # Phase Q: faithful trail for reload parity. Pair each
+            # `tool_start` with its matching `tool_end` so the hydrator
+            # can render ThinkingTrail rows identical to the live state.
+            from app.schemas.agent import EventType as _EventType  # noqa: PLC0415
+            tool_calls_list: list[dict] = []
+            _tool_ok: dict[str, bool] = {}
+            for _ev in result.events:
+                if _ev.type == _EventType.TOOL_END:
+                    _tool_ok[str(_ev.payload.get("tool", ""))] = bool(
+                        _ev.payload.get("ok", True)
+                    )
+            for _ev in result.events:
+                if _ev.type == _EventType.TOOL_START:
+                    _tool_name = str(_ev.payload.get("tool", ""))
+                    tool_calls_list.append({
+                        "tool":     _tool_name,
+                        "parallel": bool(_ev.payload.get("parallel", False)),
+                        "ok":       _tool_ok.get(_tool_name),
+                    })
+            tool_calls_json = _json_s.dumps(tool_calls_list)
+
+            evidence_json = _json_s.dumps(
+                result.evidence.to_dict() if result.evidence is not None else None,
+                default=str,
+            )
+
+            skill_used = (
+                result.response.skill_used if result.response and result.response.skill_used
+                else result.plan.skill
+            )
+
+            import os as _os  # noqa: PLC0415
+            event_log_value: str | None = None
+            if _os.environ.get("PROX_PERSIST_EVENT_LOG") == "1":
+                event_log_value = _json_s.dumps(
+                    [e.to_dict() for e in result.events], default=str
+                )
 
             with get_db() as conn:
                 conn.execute(
@@ -431,13 +545,15 @@ async def orchestrator_stream_query(
                          confidence, pages_cited, sections_cited, has_diagrams,
                          image_paths, context_truncated, artifact, matches,
                          plan_json, verdict_json, prompt_versions_json, data_versions_json,
-                         agent_source)
+                         agent_source,
+                         tool_calls, evidence, skill_used, event_log)
                     VALUES
                         (gen_random_uuid(), %s, %s, %s, %s, 'answered',
                          %s, %s::jsonb, %s::jsonb, %s,
                          %s::jsonb, %s, %s::jsonb, %s::jsonb,
                          %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb,
-                         %s)
+                         %s,
+                         %s::jsonb, %s::jsonb, %s, %s::jsonb)
                     """,
                     (
                         session_id, primary_doc_id, question, answer_text,
@@ -451,7 +567,11 @@ async def orchestrator_stream_query(
                         _json_s.dumps([]),
                         plan_json, verdict_json,
                         prompt_versions_json, data_versions_json,
-                        "orchestrator",
+                        # Phase R-3: error turns (responder fell back)
+                        # annotate the row so dashboards can count them
+                        # without a string-match against answer text.
+                        "orchestrator_error" if result.response is None else "orchestrator",
+                        tool_calls_json, evidence_json, skill_used, event_log_value,
                     ),
                 )
         except Exception as exc:

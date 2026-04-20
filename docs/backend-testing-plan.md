@@ -489,6 +489,10 @@ Required per `docs/api.md` §8 event catalogue:
 - **Replay determinism** — take a stored `event_log`, feed the seeded input through the orchestrator under `_reproducibility` frozen mode, and assert the resulting event sequence is byte-identical.
 - **Timestamp monotonicity** — every event's `ts` ≥ the previous event's `ts`.
 - **No silent drops** — `tests/agents/test_orchestrator.py::test_no_event_swallow` injects a synthetic event type and asserts it surfaces.
+- **Phase V — event-order contract** — `tests/agents/test_event_order_contract.py` pins the canonical happy-path order (PLAN → TOOL\_*  → EVIDENCE → [TOKEN(stage=reasoning)?] → VERDICT → ARTIFACT/TOKEN → DONE) and the 5 invariants documented in `docs/api.md §8.8`.
+- **Phase V — verifier shape + tool checks** — `tests/agents/test_verifier_shape_and_tool.py` covers `_artifact_shape_check` / `_tool_invocation_check` independently and end-to-end through `verify()`, including the safety-precedence and after-max-redos cap.
+- **Phase V — reasoner** — `tests/agents/test_reasoner.py` (unit) + `tests/agents/test_orchestrator_reasoning.py` (integration) cover the opt-in reasoning stage: trace shape, prompt structure, every degradation path, TOKEN emission ordering, hint forwarding, and the empty-trace-suppression rule.
+- **Phase V — planner contract** — `tests/agents/test_planner_contract.py` asserts the four contract flags (`requires_data_tool`, `required_tool_names`, `requires_reasoning`, `expected_artifact_type`) propagate from `_RULE_CONTRACTS` into the Plan for each intent + the no-op fallback.
 
 ### 14.4 Logging contract
 
@@ -548,6 +552,13 @@ Production-ready bar — every category below must hold on the green branch:
 | Ingestion phase throughput | ≥ 1 page/sec | §9 |
 | Replay determinism (event sequence byte-identical under frozen clock) | 100% | §14 |
 | Trace completeness (all required event types present) | 100% | §14 |
+| Memory read hit rate (non-empty snapshot on turn 2+) | ≥ 80% | Phase Y — `eval/phase5_runner.py --sequential` |
+| Memory write success rate (ACCEPT turns with a succeeded write) | ≥ 98% | Phase Y |
+| Memory hint promotion rate (fallback turns promoted to `memory_hint`) | ≥ 70% | Phase Y |
+| Follow-up detection rate (multi-turn cluster) | ≥ 60% | Phase Y |
+| Follow-up route accuracy (labelled `expected_source: memory_followup`) | ≥ 90% | Phase Y |
+
+Phase Y memory metrics live under `session_memory` in `eval/thresholds.json` and are computed by the existing runner with the new `--sequential` flag against `docs/memory_eval_cluster.json`. The file `eval/snapshots/y-baseline.json` pins the first baseline — drift against it surfaces in the nightly regression comparison.
 
 ---
 

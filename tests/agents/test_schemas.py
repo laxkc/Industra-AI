@@ -32,7 +32,12 @@ def test_intent_enum_values():
 def test_output_type_enum_values():
     assert OutputType.CALCULATOR.value == "calculator"
     assert OutputType.CLARIFICATION.value == "clarification"
-    assert len(list(OutputType)) == 7
+    assert OutputType.TABLE.value == "table"
+    # Phase W-7 split DIAGRAM → DIAGRAM_STRUCTURAL + DIAGRAM_SPATIAL
+    # while keeping DIAGRAM for deprecation.  Count: 8 (V) + 2 (W-7) = 10.
+    assert OutputType.DIAGRAM_STRUCTURAL.value == "diagram_structural"
+    assert OutputType.DIAGRAM_SPATIAL.value == "diagram_spatial"
+    assert len(list(OutputType)) == 10
 
 
 def test_event_type_enum_values():

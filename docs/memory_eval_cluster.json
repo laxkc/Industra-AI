@@ -1,0 +1,174 @@
+{
+  "_description": "Phase Y — multi-turn continuity cluster for the session-memory accountability metrics.  Twelve sequences, each sharing a session_id so later turns see earlier writes.  Covers the five follow-up cue classes (pronoun, referential, short-query, dangling-param, parameter-swap), the memory_hint fallback promotion, and the cross-document context switch (Y-8).  Run with: ``python -m eval.phase5_runner --sequential --dataset docs/memory_eval_cluster.json``.",
+  "_authored": "2026-04-19",
+  "_schema_version": "y-memory-seed",
+  "_targets": {
+    "memory_read_hit_rate":       "≥ 0.80 on turns 2+",
+    "memory_write_success_rate":  "≥ 0.98",
+    "memory_hint_promotion_rate": "≥ 0.70 on fallback turns",
+    "followup_detection_rate":    "≥ 0.60",
+    "followup_route_accuracy":    "≥ 0.90"
+  },
+
+  "questions": [
+    { "id": "mem-pronoun-01a", "session_id": "mem-pronoun-01",
+      "category": "session_memory",
+      "question": "What's the duty cycle at 200 A on MIG?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator"
+    },
+    { "id": "mem-pronoun-01b", "session_id": "mem-pronoun-01",
+      "category": "session_memory",
+      "question": "And what about for TIG?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator",
+      "expected_source": "memory_followup",
+      "_note": "pronoun_open + parameter_swap cues — planner inherits duty_cycle rule from turn 1."
+    },
+
+    { "id": "mem-pronoun-02a", "session_id": "mem-pronoun-02",
+      "category": "session_memory",
+      "question": "How do I set up the welder for aluminum in TIG?",
+      "expected_intent": "setup", "expected_output_type": "flowchart"
+    },
+    { "id": "mem-pronoun-02b", "session_id": "mem-pronoun-02",
+      "category": "session_memory",
+      "question": "What about mild steel?",
+      "expected_intent": "setup", "expected_output_type": "flowchart",
+      "expected_source": "memory_followup",
+      "_note": "parameter_swap cue — material swapped while process (TIG) inherits."
+    },
+
+    { "id": "mem-short-03a", "session_id": "mem-short-03",
+      "category": "session_memory",
+      "question": "Duty cycle at 150 A in MIG on 240 VAC?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator"
+    },
+    { "id": "mem-short-03b", "session_id": "mem-short-03",
+      "category": "session_memory",
+      "question": "180 A?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator",
+      "expected_source": "memory_followup",
+      "_note": "short_query_with_recent_context — a three-token query has no signal on its own."
+    },
+
+    { "id": "mem-dangling-04a", "session_id": "mem-dangling-04",
+      "category": "session_memory",
+      "question": "Safety checklist for plasma cutting.",
+      "expected_intent": "safety", "expected_output_type": "text"
+    },
+    { "id": "mem-dangling-04b", "session_id": "mem-dangling-04",
+      "category": "session_memory",
+      "question": "What about it when using argon gas? [gas=argon]",
+      "expected_intent": "safety", "expected_output_type": "text",
+      "expected_source": "memory_followup",
+      "_note": "dangling_parameter — a new chip without re-stating the intent."
+    },
+
+    { "id": "mem-referential-05a", "session_id": "mem-referential-05",
+      "category": "session_memory",
+      "question": "Troubleshooting: the wire keeps birdnesting in MIG.",
+      "expected_intent": "troubleshooting", "expected_output_type": "text"
+    },
+    { "id": "mem-referential-05b", "session_id": "mem-referential-05",
+      "category": "session_memory",
+      "question": "Is that related to the drive roll tension?",
+      "expected_intent": "troubleshooting", "expected_output_type": "text",
+      "expected_source": "memory_followup",
+      "_note": "referential cue (\"that\") — inherits the troubleshooting topic."
+    },
+
+    { "id": "mem-hint-06a", "session_id": "mem-hint-06",
+      "category": "session_memory",
+      "question": "Setup for 1/8 inch aluminum in TIG.",
+      "expected_intent": "setup", "expected_output_type": "flowchart"
+    },
+    { "id": "mem-hint-06b", "session_id": "mem-hint-06",
+      "category": "session_memory",
+      "question": "Hmm.",
+      "_note": "Ambiguous follow-up — fallback turns into memory_hint because last_intent=setup.  Expect plan.source in {memory_hint, memory_followup}.",
+      "expected_intent": "setup"
+    },
+
+    { "id": "mem-newintent-07a", "session_id": "mem-newintent-07",
+      "category": "session_memory",
+      "question": "Duty cycle at 160 A on MIG?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator"
+    },
+    { "id": "mem-newintent-07b", "session_id": "mem-newintent-07",
+      "category": "session_memory",
+      "question": "How do I replace the wire drive roll?",
+      "expected_intent": "troubleshooting",
+      "_note": "Full new intent — memory must NOT route to duty_cycle follow-up."
+    },
+
+    { "id": "mem-reset-08a", "session_id": "mem-reset-08",
+      "category": "session_memory",
+      "question": "What's the duty cycle at 200 A on TIG?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator"
+    },
+    { "id": "mem-reset-08b", "session_id": "mem-reset-08",
+      "category": "session_memory",
+      "question": "Setup for MIG on 3/16 inch mild steel?",
+      "expected_intent": "setup", "expected_output_type": "flowchart",
+      "_note": "Explicit new question — memory carries context but not routing."
+    },
+
+    { "id": "mem-affinity-09a", "session_id": "mem-affinity-09",
+      "category": "session_memory",
+      "question": "Setup for mild steel in TIG.",
+      "expected_intent": "setup", "expected_output_type": "flowchart"
+    },
+    { "id": "mem-affinity-09b", "session_id": "mem-affinity-09",
+      "category": "session_memory",
+      "question": "Setup for aluminum.",
+      "expected_intent": "setup", "expected_output_type": "flowchart"
+    },
+    { "id": "mem-affinity-09c", "session_id": "mem-affinity-09",
+      "category": "session_memory",
+      "question": "Setup for stainless.",
+      "expected_intent": "setup", "expected_output_type": "flowchart",
+      "_note": "3rd setup-family turn — user_context.process_affinity should fire."
+    },
+
+    { "id": "mem-docctx-10a", "session_id": "mem-docctx-10",
+      "category": "session_memory",
+      "question": "Duty cycle at 180 A in MIG?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator",
+      "_note": "Primes document_context.current_document_id."
+    },
+    { "id": "mem-docctx-10b", "session_id": "mem-docctx-10",
+      "category": "session_memory",
+      "question": "And for Stick?",
+      "expected_intent": "duty_cycle", "expected_output_type": "calculator",
+      "expected_source": "memory_followup",
+      "_note": "No document_id on this turn — memory.document_context.current_document_id backfills it (Y-8)."
+    },
+
+    { "id": "mem-idempotent-11a", "session_id": "mem-idempotent-11",
+      "category": "session_memory",
+      "question": "What polarity for 7018 Stick?",
+      "expected_intent": "setup", "expected_output_type": "configurator"
+    },
+    { "id": "mem-idempotent-11b", "session_id": "mem-idempotent-11",
+      "category": "session_memory",
+      "question": "And 6013?",
+      "expected_intent": "setup", "expected_output_type": "configurator",
+      "expected_source": "memory_followup",
+      "_note": "Follow-up inherits rule but changes rod type — write should not re-fire with identical rule."
+    },
+
+    { "id": "mem-safety-12a", "session_id": "mem-safety-12",
+      "category": "session_memory",
+      "question": "Safety notes for TIG on aluminum?",
+      "expected_intent": "safety", "expected_output_type": "text",
+      "safety_required": true
+    },
+    { "id": "mem-safety-12b", "session_id": "mem-safety-12",
+      "category": "session_memory",
+      "question": "And for argon shielding?",
+      "expected_intent": "safety", "expected_output_type": "text",
+      "expected_source": "memory_followup",
+      "safety_required": true,
+      "_note": "Safety follow-up must still surface notes — memory routing does not skip safety coverage."
+    }
+  ]
+}

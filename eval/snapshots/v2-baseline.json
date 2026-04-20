@@ -1,0 +1,26 @@
+{
+  "_note": "Phase W-6 v2 ship-point baseline \u2014 placeholder defaults. Run eval/phase5_runner.py --mode live against the production dataset and replace this file with the real snapshot before shipping.",
+  "_created": "2026-04-19",
+  "metrics": {
+    "total": 0,
+    "intent_accuracy": 0.0,
+    "output_type_accuracy": 0.0,
+    "retrieval_recall_at_10": 0.0,
+    "first_relevant_rank_median": null,
+    "grounding_score": 0.0,
+    "hallucination_rate": 0.0,
+    "clarification_on_ambiguous": 0.0,
+    "safety_coverage": 0.0,
+    "tool_usage_accuracy": 1.0,
+    "artifact_shape_accuracy": 1.0,
+    "verification_trigger_rate": 0.85,
+    "generative_proceed_rate": 1.0,
+    "reasoning_execution_rate": 1.0,
+    "clarify_matrix_consistency": 1.0,
+    "p50_latency_ms": 0.0,
+    "p95_latency_ms": 0.0,
+    "token_cost_per_query": 0.0,
+    "per_category": {},
+    "misses": {}
+  }
+}

@@ -20,7 +20,14 @@ DOCUMENTS_DIR = STORAGE_ROOT / "documents"
 
 # ── API keys ──────────────────────────────────────────────────────────────────
 ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
-LLAMA_CLOUD_API_KEY: str = os.environ.get("LLAMA_CLOUD_API_KEY", "")
+
+# Single source of truth for the Claude model id used by the responder
+# and the ingestion page-structurer.  Override per-deploy by setting
+# ``ANTHROPIC_MODEL`` in the env; default is the dated Haiku 4.5
+# variant which is stable across accounts that have Haiku 4.5 enabled.
+ANTHROPIC_MODEL: str = os.environ.get(
+    "ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"
+)
 
 # ── PostgreSQL ────────────────────────────────────────────────────────────────
 DATABASE_URL: str = os.environ.get(
@@ -122,6 +129,43 @@ CIRCUIT_BREAKER_WINDOW_SEC:  int  = _env_int("CIRCUIT_BREAKER_WINDOW_SEC", defau
 # Degradation policy (§9.4) — stage-level soft cap ratio. Stages that
 # exceed stage_budget * this factor trigger a graceful downgrade.
 DEGRADE_FACTOR: float = float(os.environ.get("DEGRADE_FACTOR", "1.5"))
+
+# Phase W (v1 Phase A) — per-turn structured trace.
+# One JSON line per turn, appended to TURN_TRACE_PATH.  Off in tests
+# unless enabled.  The orchestrator still emits even when the path
+# is unwritable (logged to the "turn.trace" logger at INFO) so CI
+# containers without a writable cwd don't block.
+TURN_TRACE_ENABLED: bool = _env_bool("TURN_TRACE_ENABLED", default=True)
+TURN_TRACE_PATH: str = os.environ.get(
+    "TURN_TRACE_PATH",
+    str(BASE_DIR.parent / "logs" / "turn_trace.jsonl"),
+)
+
+# Phase Y — session memory layer.  All flags default OFF so the base
+# install exhibits zero behaviour change vs Phase X.  Rollout flips
+# each flag independently (see docs/web-refactor-plan-v4.md §17.8).
+#
+#   SESSION_MEMORY_READ_ENABLED  — Y-3: orchestrator reads memory at
+#       step 0 of run_turn and propagates it into the planner.
+#   SESSION_MEMORY_WRITE_ENABLED — Y-7: orchestrator writes memory
+#       after verifier ACCEPT.
+#   SESSION_MEMORY_CLAUDE_TOOL_ENABLED — Y-9: reasoner exposes the
+#       memory tool to Claude for discretionary read/write.
+#   SESSION_MEMORY_PREFERENCES_ENABLED — Y-10: user_context
+#       preferences drive clarification pre-fill.
+#   SESSION_MEMORY_READ_BUDGET_MS — soft deadline for the Y-3 read;
+#       exceeding logs a degradation warning.
+#   SESSION_MEMORY_WRITE_BUDGET_MS — soft deadline for the Y-7 write;
+#       exceeding swallows the error so the turn never fails.
+#   SESSION_MEMORY_TTL_DAYS — retention window for the memory_retention
+#       background job (Y-12).
+SESSION_MEMORY_READ_ENABLED:  bool = _env_bool("SESSION_MEMORY_READ_ENABLED",  default=False)
+SESSION_MEMORY_WRITE_ENABLED: bool = _env_bool("SESSION_MEMORY_WRITE_ENABLED", default=False)
+SESSION_MEMORY_CLAUDE_TOOL_ENABLED: bool = _env_bool("SESSION_MEMORY_CLAUDE_TOOL_ENABLED", default=False)
+SESSION_MEMORY_PREFERENCES_ENABLED: bool = _env_bool("SESSION_MEMORY_PREFERENCES_ENABLED", default=False)
+SESSION_MEMORY_READ_BUDGET_MS:  int = _env_int("SESSION_MEMORY_READ_BUDGET_MS",  default=50)
+SESSION_MEMORY_WRITE_BUDGET_MS: int = _env_int("SESSION_MEMORY_WRITE_BUDGET_MS", default=100)
+SESSION_MEMORY_TTL_DAYS: int = _env_int("SESSION_MEMORY_TTL_DAYS", default=30)
 
 
 def ensure_storage_dirs() -> None:

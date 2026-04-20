@@ -48,6 +48,7 @@ from typing import Any
 
 import re
 
+from app.agents import _followup, _memory
 from app.agents import output_agent as _oa
 from app.schemas.agent import (
     Intent,
@@ -122,7 +123,10 @@ def _sanitize_question(question: str) -> str:
 _INTENT_TO_SKILL: dict[Intent, str] = {
     Intent.TROUBLESHOOTING: "troubleshooting.md",
     Intent.SETUP:           "setup.md",
-    Intent.SPECS:           "general.md",         # no specs-specific skill yet
+    # Phase V: SPECS now has its own skill (specs.md).  Phase U's
+    # output-type override still picks specs_compare.md when the
+    # planner decides OutputType.TABLE.
+    Intent.SPECS:           "specs.md",
     Intent.DUTY_CYCLE:      "duty_cycle.md",
     Intent.SAFETY:          "safety.md",
     Intent.IMAGE_EXPLAIN:   "image_explainer.md",
@@ -194,12 +198,24 @@ def _needs_clarification(
     Decide if the Planner should emit a ClarificationCard instead of
     running the tool_calls.  Simple rules for Phase 3 — Phase 4 adds the
     Verifier-driven clarification path.
+
+    Phase W-8: when the query triggers *both* diagram-subtype cue
+    regexes (spatial AND structural) we can't pick a subtype without
+    guessing — prompt the user to pick one.  Fires regardless of which
+    subtype's rule actually won in ``_RULES`` because the detector is
+    independent of rule ordering.
     """
     tokens = [t for t in question.split() if t.strip()]
     if len(tokens) < _MIN_TOKENS_FOR_NO_CLARIFY:
         return True, (
             "Could you tell me more? For example: which process (MIG / TIG / Stick / Flux-Cored), "
             "and what material or thickness are you working with?"
+        )
+    if _oa.detect_subtype_ambiguity(question):
+        return True, (
+            "Do you want a diagram showing the connections and parts "
+            "(wiring / components), or one showing how to hold and "
+            "position (angle / distance)?"
         )
     # Rule fallback confidence too low → ask for specifics.
     if decision.source == "fallback" and decision.confidence < 0.5:
@@ -214,6 +230,7 @@ def plan_query(
     *,
     use_llm_fallback: bool = False,
     expansion_max: int = 4,
+    memory: _memory.MemorySnapshot | None = None,
 ) -> Plan:
     """
     Build a :class:`Plan` from a user question.
@@ -229,6 +246,26 @@ def plan_query(
         shadow mode.
     expansion_max
         Cap on how many query variants to emit in ``query_expansions``.
+    memory
+        Phase Y-3 snapshot.  When supplied (and non-empty), enables the
+        three memory paths:
+          * **Path A — memory_followup** (confidence ≥ 0.7, classify
+            returned fallback): inherit ``intent`` + ``matched_rule``
+            from the previous turn; merge inherited parameters into
+            the query before tool scheduling.  ``plan.source =
+            "memory_followup"``.
+          * **Path B — memory_hint** (any fallback with memory
+            last_intent present): bump confidence to 0.55 so the
+            clarify matrix routes through the rule-like path.
+            ``plan.source = "memory_hint"``.
+          * **Path C — clarification pre-fill**: when the planner
+            would emit a clarification, use memory's
+            ``last_parameters`` to pre-fill known axes in the
+            question copy.  Does NOT suppress the clarification —
+            only adjusts the wording.
+        Rules still win.  A rule-matched turn (source="rule") is
+        never altered by memory except for Path C's cosmetic
+        adjustment.
     """
     raw_stripped = (question or "").strip()
     if not raw_stripped:
@@ -263,8 +300,101 @@ def plan_query(
         if refined is not None:
             decision = refined
 
+    # ── Phase Y-5 — memory-driven paths ────────────────────────────────────
+    # Path A (memory_followup) and Path B (memory_hint) can override the
+    # classify() decision only when it was ``source="fallback"``.  Rule
+    # matches are preserved.  Path C (clarification pre-fill) is applied
+    # below after needs_clarification is computed.
+    followup_classification: _followup.FollowupClassification | None = None
+    if memory is not None:
+        followup_classification = _followup.detect_followup(q, memory)
+    _memory_path: str | None = None
+
+    # Path A — follow-up inheritance.
+    if (
+        followup_classification is not None
+        and followup_classification.is_followup
+        and followup_classification.confidence >= 0.7
+        and decision.source == "fallback"
+    ):
+        inherited_rule = followup_classification.inherited_matched_rule
+        inherited_intent_name = followup_classification.inherited_intent
+        rule_lookup = _oa.lookup_rule(inherited_rule) if inherited_rule else None
+        if rule_lookup is not None and inherited_intent_name:
+            try:
+                inherited_intent = Intent(inherited_intent_name)
+            except ValueError:
+                inherited_intent = None
+            if inherited_intent is not None:
+                decision = _oa.OutputDecision(
+                    intent=inherited_intent,
+                    output_type=rule_lookup[1],
+                    confidence=0.85,
+                    source="memory_followup",
+                    matched_rule=inherited_rule,
+                )
+                # Merge inherited params into q so tool-scheduling +
+                # regexes downstream see the full parameter set.
+                q = _append_inherited_params(q, followup_classification.inherited_parameters)
+                _memory_path = "memory_followup"
+
+    # Path B — fallback hint (only when Path A didn't fire).
+    # Gate on at least one follow-up cue: a query with zero cues is a
+    # new-topic rule-miss, not a continuation, and inheriting the prior
+    # intent would mis-route (e.g. "how do I replace the wire drive roll"
+    # after a duty_cycle turn).  The Y-4 detector is the single source
+    # of truth for "does this query look like a continuation?" — Path B
+    # reuses its verdict instead of inheriting unconditionally.
+    _has_followup_cue = bool(
+        followup_classification is not None
+        and followup_classification.signals
+    )
+    if (
+        _memory_path is None
+        and decision.source == "fallback"
+        and memory is not None
+        and _has_followup_cue
+    ):
+        state = memory.session_state
+        if (
+            state
+            and state.get("last_intent")
+            and state.get("last_matched_rule")
+        ):
+            try:
+                hinted_intent = Intent(state["last_intent"])
+            except ValueError:
+                hinted_intent = decision.intent
+            decision = _oa.OutputDecision(
+                intent=hinted_intent,
+                output_type=decision.output_type,
+                confidence=0.55,
+                source="memory_hint",
+                matched_rule=state.get("last_matched_rule"),
+            )
+            _memory_path = "memory_hint"
+
     tool_calls = _schedule_tools_for(decision.intent, q)
     needs_clar, clar_q = _needs_clarification(q, decision)
+
+    # Path C — clarification pre-fill with known parameters.
+    # Priority: explicit last_parameters from the previous turn >
+    # user_context.process_affinity (Y-10, flag-gated).  The planner
+    # never injects affinity unless the flag is on.
+    if needs_clar and memory is not None:
+        state = memory.session_state or {}
+        last_params = dict(state.get("last_parameters") or {})
+        # Phase Y-10 — augment last_parameters with preferences when
+        # the affinity is present and the current last_parameters
+        # doesn't already cover the axis.
+        from app import config as _cfg  # noqa: PLC0415
+        if _cfg.SESSION_MEMORY_PREFERENCES_ENABLED:
+            uctx = memory.user_context or {}
+            affinity = uctx.get("process_affinity")
+            if affinity and not last_params.get("process"):
+                last_params["process"] = str(affinity)
+        if last_params:
+            clar_q = _prefill_clarification_question(clar_q, last_params)
 
     try:
         expansions = expand_query(q, max_expansions=expansion_max)
@@ -273,6 +403,38 @@ def plan_query(
         expansions = [q]
 
     skill = _INTENT_TO_SKILL.get(decision.intent, "general.md")
+    # Output-type overrides — when the planner picks an OutputType
+    # that has its own skill, route to that skill instead of the
+    # intent-default.  Pattern started in Phase U (TABLE →
+    # specs_compare.md); Phase W-9 adds the diagram subtypes so
+    # the responder's system prompt matches the rendered shape.
+    if decision.output_type == OutputType.TABLE:
+        skill = "specs_compare.md"
+    elif decision.output_type == OutputType.DIAGRAM_STRUCTURAL:
+        skill = "diagram_structural.md"
+    elif decision.output_type == OutputType.DIAGRAM_SPATIAL:
+        skill = "diagram_spatial.md"
+
+    # Phase V — attach the execution contract the Verifier enforces.
+    # Rules that aren't in the contract table (e.g. the fallback path)
+    # receive the no-op default.
+    contract = _oa.contract_for(decision.matched_rule)
+
+    # Phase X-4 — conditional contract upgrade for first-time setup.
+    # Pure onboarding ("how do I set up for the first time") has no
+    # parameters, so ``run_configurator`` can't produce a meaningful
+    # data_hit and shouldn't be required.  A parameterised onboarding
+    # turn ("first time setup on 1/4 inch steel in MIG") DOES carry
+    # enough signal to surface per-process defaults — require the
+    # configurator's data_hit in that case so the responder can
+    # reference concrete numbers alongside the flowchart.
+    requires_data_tool = contract.requires_data_tool
+    required_tool_names = list(contract.required_tool_names)
+    if decision.matched_rule == "setup.first_time":
+        if _has_configurator_parameters(q):
+            requires_data_tool = True
+            if "run_configurator" not in required_tool_names:
+                required_tool_names.append("run_configurator")
 
     return Plan(
         intent=decision.intent,
@@ -285,7 +447,105 @@ def plan_query(
         clarification_question=clar_q,
         source=decision.source,
         raw_question=q,
+        requires_data_tool=requires_data_tool,
+        required_tool_names=required_tool_names,
+        requires_reasoning=contract.requires_reasoning,
+        expected_artifact_type=contract.expected_artifact_type,
+        matched_rule=decision.matched_rule,
+        generative_grounding=contract.generative_grounding,
     )
+
+
+# Phase X-4 — strong-parameter detector for first-time setup turns.
+# Deliberately narrower than ``_SETUP_MATERIAL_RE`` (which R-4
+# broadened with equipment nouns for setup.for_material): equipment
+# nouns like "welder" don't count as parameters for the
+# configurator's purposes — they're just naming the device.  A real
+# parameter is something the configurator can *use as input*:
+# material / thickness / voltage / gauge / process.
+_CONFIGURATOR_PARAM_RE = re.compile(
+    r"\b(?:"
+    r"\d+/\d+|mild|aluminum|aluminium|stainless|steel|thickness|inch"
+    r"|\d+\s*gauge"
+    r"|\d+\s*v(?:ac|olts?)?|\d+\s*VAC"
+    r"|TIG|MIG|Stick|FCAW|flux[- ]cored|"
+    r"process\s*=|material\s*=|thickness\s*=|voltage\s*="
+    r")\b",
+    re.I,
+)
+
+
+def _append_inherited_params(q: str, params: dict[str, str]) -> str:
+    """Phase Y-5 — append bracket tokens for inherited parameters to
+    the query so downstream regexes see them.
+
+    Skips axes already present in ``q`` (detected via the chip-token
+    regex) so chip-resumed queries don't double-include.
+    """
+    if not params:
+        return q
+    existing = set()
+    for m in re.finditer(r"\[(\w+)\s*=", q):
+        existing.add(m.group(1).lower())
+    new_tokens = [
+        f"[{axis}={value}]"
+        for axis, value in params.items()
+        if axis.lower() not in existing and value
+    ]
+    if not new_tokens:
+        return q
+    sep = "" if q.endswith(" ") else " "
+    return f"{q}{sep}{' '.join(new_tokens)}"
+
+
+def _prefill_clarification_question(
+    base: str | None, last_parameters: dict[str, str],
+) -> str | None:
+    """Phase Y-5 — pre-fill the clarification question with memory-
+    known parameters so we don't re-ask what we already know.
+
+    Example:
+      base = "Could you tell me more about your setup (process, material, thickness)?"
+      last_parameters = {"process": "TIG", "material": "mild_steel"}
+      → "Still TIG on mild_steel?  Any new thickness / voltage?"
+
+    Keeps the question short; the chip UI in the frontend remains
+    the primary capture surface — this is cosmetic continuity.
+    """
+    if not base:
+        base = "Could you tell me more?"
+    known = [f"{axis} = {value}" for axis, value in last_parameters.items() if value]
+    if not known:
+        return base
+    known_str = ", ".join(known)
+    return (
+        f"Last time we covered {known_str}. "
+        "Same for this question, or any changes (process / material / "
+        "thickness / voltage)?"
+    )
+
+
+def _has_configurator_parameters(question: str) -> bool:
+    """Phase X-4 detector — does ``question`` carry enough parameter
+    signal to schedule run_configurator with real inputs?
+
+    "Enough" = any of:
+      * A strong material token (steel / aluminum / thickness / gauge).
+      * A voltage paraphrase ("240 VAC", "120v").
+      * A process name (TIG / MIG / Stick / FCAW).
+      * A chip-bracket token from X-5's chip resubmit
+        (``process=`` / ``material=`` / ``thickness=`` / ``voltage=``).
+
+    Equipment nouns (welder / machine / torch / gun) are NOT
+    sufficient — they name the device, not its configuration.  Pure
+    onboarding queries like "how do I set up the welder for the
+    first time?" contain only equipment nouns and return False here,
+    so the configurator isn't required.
+
+    Lives on the planner side so the contract upgrade happens before
+    the responder starts.
+    """
+    return bool(_CONFIGURATOR_PARAM_RE.search(question or ""))
 
 
 # ── LLM fallback refiner (stub for Phase 3) ─────────────────────────────────

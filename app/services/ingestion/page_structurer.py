@@ -60,7 +60,7 @@ from pathlib import Path
 
 import anthropic
 
-from app.config import ANTHROPIC_API_KEY
+from app.config import ANTHROPIC_API_KEY, ANTHROPIC_MODEL
 from app.services.ingestion.page_structurer_schema import (  # re-exported for callers
     PAGE_TYPES,
     FigureData,
@@ -89,8 +89,10 @@ def _get_client() -> anthropic.Anthropic:
 
 
 # ── Constants ─────────────────────────────────────────────────────────────────
-
-MODEL = "claude-haiku-4-5"
+# Model id comes from `app.config` so deploys can pin a dated variant
+# via the ``ANTHROPIC_MODEL`` env var without patching source.  Kept as
+# a module-level alias so existing callers (`model=MODEL`) don't break.
+MODEL = ANTHROPIC_MODEL
 
 # PAGE_TYPES is imported from page_structurer_schema so tests can import it
 # without anthropic.  Keeping the import in the module namespace for callers

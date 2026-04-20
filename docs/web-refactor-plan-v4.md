@@ -662,6 +662,441 @@ This is the staff-level bar. Ship the phases in order, measure each acceptance c
 
 ---
 
+## 17.8 Phase Y — session memory (2026-04-19)
+
+Closes the multi-turn continuity gap: every turn before Y ran against an
+empty `MemorySnapshot`. A follow-up like *"And for TIG?"* had no signal
+about what was just answered, so the planner either fell back or
+clarified. Phase Y adds a typed, session-scoped memory layer read
+BEFORE the planner and written AFTER the verifier, with five
+feature-flagged rollout switches.
+
+**Invariants:**
+
+- **Two hooks only** — memory reads in orchestrator Step 0,
+  writes after the verifier. Retrieval / reasoner / responder / verifier
+  stay pure. Source-grep tests pin this.
+- **Session-scoped** — no cross-session reads. Primary privacy guarantee.
+- **Feature-flagged** — every switch defaults off; production rollout is
+  read → write → preferences → Claude-tool, independently revertable.
+- **Deterministic** — memory versions ride on
+  `_reproducibility.snapshot()` so replays see the same
+  `{namespace: version}` the live turn saw.
+
+**Steps (one merge each):**
+
+| Step | Scope |
+|---|---|
+| **Y-1** | `session_memory` table + typed Pydantic content schemas (`SessionStateContent`, `DocumentContextContent`, `UserContextContent`); `MAX_CONTENT_BYTES=4096`. |
+| **Y-2** | `app/agents/_memory.py` — `MemorySnapshot`, `NamespaceEntry`, in-memory backend, public `view/read/insert/patch/delete/clear` API. |
+| **Y-3** | Automatic read hook in `run_turn` Step 0 — `_memory.view(session_id, deadline_ms)` with budget degrade. Turn trace gains `memory.read`. |
+| **Y-4** | `_followup.detect_followup` — 5 cue classes (pronoun, referential, short-query, dangling-param, parameter-swap) with confidence 0.25/cue. |
+| **Y-5** | Planner consumes memory — Path A (`memory_followup` at confidence ≥ 0.7), Path B (`memory_hint` for fallback + `last_intent`), Path C (clarification pre-fill). |
+| **Y-6** | Pure rule-based `summarise_turn()` producing `SessionStateContent`. |
+| **Y-7** | Automatic write hook after verifier on ACCEPT. Idempotency gate skips follow-up turns that inherited the rule. |
+| **Y-8** | `document_context` namespace — backfills missing `document_id` from memory. |
+| **Y-9** | Claude memory tool in the reasoner — multi-turn `tool_use` loop, cap at 3 turns, `tool_calls_count` on `ReasoningTrace`. |
+| **Y-10** | `user_context.process_affinity` — 3-consecutive-setup-turn heuristic; clarify pre-fill references the affinity. |
+| **Y-11** | Observability — `turn.trace.memory.{read,write,followup}` block; structured `memory.op` INFO log per read/write. |
+| **Y-12** | Privacy — `GET`/`DELETE /api/sessions/:id/memory`; session DELETE cascades. `_reproducibility.snapshot()` gains `memory.versions_read`. `purge_expired(ttl_days)` retention helper. |
+| **Y-13** | Eval — 7 memory metrics on `Metrics`; `session_memory` thresholds; `docs/memory_eval_cluster.json` (12 sequences / 38 turns); runner `--sequential` flag; `eval/snapshots/y-baseline.json`. |
+
+**Feature flags (all default `False`):**
+
+- `SESSION_MEMORY_READ_ENABLED`, `SESSION_MEMORY_WRITE_ENABLED`
+- `SESSION_MEMORY_CLAUDE_TOOL_ENABLED`, `SESSION_MEMORY_PREFERENCES_ENABLED`
+- Budget knobs: `SESSION_MEMORY_READ_BUDGET_MS=50`,
+  `SESSION_MEMORY_WRITE_BUDGET_MS=100`, `SESSION_MEMORY_TTL_DAYS=30`.
+
+**What Y does not do:** no cross-session aggregation, no LLM-generated
+summaries (rule-based only), no durable writes outside the session
+(the DB backend is a single-table FK-scoped row set).
+
+---
+
+## 17.7 Phase X — clarification-loop fix (2026-04-19)
+
+Closes the chip-resume loop the user reported: *"How do I set up the
+welder for the first time?"* → **Need more detail** chips → user
+answers → same chips again → repeat forever.  Five bugs stacked:
+
+1. **Bug 1 (HIGH)** — W-3's `decide_clarify` matrix regressed the
+   pre-W planner behaviour.  Fallback-sourced plans with low
+   confidence were auto-clarifying instead of proceeding with the
+   general skill.  Every rule-miss turn became a chip prompt.
+2. **Bug 2** — Planner rule-miss on "how do I set up" paraphrases
+   (only "how to set up" matched; "how do I set up" did not).
+3. **Bug 3** — Frontend chip answers sent as standalone turns,
+   dropping the original question's context.
+4. **Bug 4** — `_SETUP_MATERIAL_RE` missed common parameter tokens
+   (24 gauge, 240 VAC, process names) so chip-resumed queries still
+   didn't route cleanly.
+5. **Bug 5** — No planner rule covered first-time / onboarding
+   queries at all.  The entire cluster fell into general fallback.
+
+**Fix order** (one merge per step):
+
+| Step | Scope |
+|---|---|
+| **X-1** | `_clarify.decide_clarify` 5-signal matrix; `source="fallback"` suppresses clarify via new `fallback_proceed` row.  One-line-revert-safe. |
+| **X-2** | New `setup.first_time` planner rule + contract (FLOWCHART, `requires_reasoning=True`, `generative_grounding="soft"`). |
+| **X-3** | Widen `setup.flowchart` (how-do-I / how-can-I / how-should-I paraphrases); widen `_SETUP_NOUN_RE` (configure / install / assemble + "set up" two-word form); narrow `_SETUP_MATERIAL_RE` to strong material tokens + add gauge / voltage paraphrases.  Re-order rules: setup.flowchart runs above setup.for_material. |
+| **X-4** | Conditional `run_configurator` on `setup.first_time` — parameterised onboarding turns require the configurator data_hit; pure onboarding ("just got it") does not. |
+| **X-5** | Machine-readable chip tokens — each chip fragment carries a `[key=value]` suffix (process=TIG, material=mild_steel, thickness=24_gauge, voltage=240VAC) alongside the prose. |
+| **X-6** | `AnswerBlock` composes chip resubmit = original question + fragment on first click; subsequent clicks append fragment only (`composeChipResubmit` helper + per-message `useRef` dedupe). |
+| **X-7** | `docs/onboarding_eval_cluster.json` + 2 new eval metrics (`fallback_clarify_rate ≤ 0.05`, `onboarding_route_accuracy ≥ 0.95`).  Seed includes the exact user-repro query as a regression anchor. |
+| **X-8** | This entry + `SUMMARY.md` row + `docs/retrieval-health-audit.md` B-1 closed. |
+
+**What Phase X refused to do:**
+- No re-architecting of the clarify matrix — one row added, not a redesign.
+- No LLM planner fallback on low confidence — stays a reserved escape hatch per Phase V.
+- No new skill file for first-time setup — reuses `setup.md`.
+- No aggressive pre-parse of chip tokens in the planner — existing regex coverage via `_CONFIGURATOR_PARAM_RE` + `_SETUP_CHIP_TOKEN_RE` is sufficient.
+
+**Key trace signatures post-fix:**
+- `planner.matched_rule = "setup.first_time"` on the user's repro (was `null`).
+- `planner.source = "rule"` (was `"fallback"`).
+- `clarify.decision = "suppress"` with `reason = "fallback_proceed"` or `"ok"` (was `"ask"`).
+- Chip-resumed turn: `tools.invoked` contains `run_configurator` (was empty).
+
+**Backend after Phase X: 950 passed / 0 failed / 4 skipped.**
+**Frontend after Phase X: 636 passed / 0 failed / 4 skipped.**
+
+See `web/tests/logs/SUMMARY.md` → "Phase X" for row-level details.
+
+---
+
+## 17.6 Phase V — execution-engine + verifier promotion (2026-04-19)
+
+Promotes the agent pipeline from `intent → skill → tool → artifact`
+to `plan → tools → evidence → reasoning → artifact → verification →
+verdict`. Treats reasoning as an opt-in stage, makes the verifier
+enforce the planner's execution contract (artifact shape + tool
+invocation), surfaces the contract on the wire as new TOKEN/REDO
+copy, adds eval coverage, and pins the SSE event order.
+
+The split into seven sub-phases mirrors the verification cadence
+(`docs/backend-testing-plan.md §14`): each sub-phase ships with its
+own test file so the refactor can be advanced or rolled back at
+sub-phase granularity.
+
+### V-1 — Plan flags + rule-contract table
+
+- New fields on `Plan`: `requires_data_tool`, `required_tool_names`,
+  `requires_reasoning`, `expected_artifact_type`. Without these the
+  verifier can't tell a turn that legitimately omitted a data tool
+  (general retrieval) from one that skipped a required lookup
+  (duty-cycle without `run_calculator`).
+- New `RuleContract` dataclass + `_RULE_CONTRACTS` table in
+  `app/agents/output_agent.py`, keyed by the planner's matched rule
+  name. The planner reads `contract_for(decision.matched_rule)` and
+  propagates the four flags into `Plan`. Default no-op contract
+  preserves the old behaviour for unmatched / fallback rules.
+- New `Verification.shape_ok` / `tool_ok` (default True so unmodified
+  call sites stay accept-by-default).
+- 8 tests in `tests/agents/test_planner_contract.py`.
+
+### V-2 — Three new skills + SPECS routing
+
+- `app/skills/reasoning.md` (`token_cap: 500`) — opt-in thinking
+  trace; output schema `{summary, key_points[]}`; ≤ 80 words total.
+- `app/skills/verification.md` (`token_cap: 300`) — reserved for the
+  future LLM-refine path so a later phase can flip `use_llm_fallback`
+  without a new skill file.
+- `app/skills/specs.md` (`token_cap: 600`) — single-entity spec
+  queries (vs `specs_compare.md` for multi-entity). Phase V flips
+  `_INTENT_TO_SKILL[SPECS]` from `general.md` → `specs.md`; the
+  Phase-U `TABLE → specs_compare.md` override survives unchanged.
+
+### V-3 — Verifier: artifact-shape + tool-invocation checks
+
+- New canonical shape inference in
+  `app/schemas/artifact_normalise.py`: `shape_for_output_type()` and
+  `payload_matches_output_type()`. Single source of truth used by
+  both verifier and normaliser — eliminates the drift that earlier
+  phases papered over with per-call-site coercion.
+- `_artifact_shape_check(response, plan)` — short-circuits to True
+  when `plan.expected_artifact_type is None`; otherwise rejects
+  missing artifacts (`artifact_missing:<type>`) or shape mismatches
+  (`artifact_shape_mismatch:<type>`).
+- `_tool_invocation_check(plan, evidence)` — short-circuits to True
+  when `plan.requires_data_tool is False`; otherwise checks that
+  every entry in `plan.required_tool_names` produced a matching
+  `Evidence.data_hits[]` row. Reports the alphabetically-first
+  missing tool so the tag is deterministic across retries
+  (`tool_not_invoked:<tool_name>`).
+- `_decide_action()` precedence: `safety → thin → shape → tool →
+  grounded → accept`. Shape and tool failures share the same
+  `VERIFIER_MAX_REDOS` cap as the existing ungrounded-spans path —
+  no indefinite loops.
+- `build_redo_hint()` extended with two new branches so the
+  responder's redo prompt names the specific OutputType (for shape)
+  or tool (for invocation) it needs to fix.
+- 16 tests in `tests/agents/test_verifier_shape_and_tool.py`.
+
+### V-4 — Frontend verdict-reason copy
+
+- `ErrorBlock::friendlyMessage` learns two new reason families:
+  `artifact_shape_mismatch:` / `artifact_missing:` →
+  *"The answer's structured artifact didn't match the expected
+  shape. Click Retry."*; `tool_not_invoked:<tool>` names the missing
+  tool inline.
+- `RedoIndicator` accepts a `reason` prop and chooses copy by
+  reason family (`Reformatting the artifact…`, `Re-running a
+  required lookup…`, default `Correcting ungrounded content…`); the
+  reason is exposed on a `data-redo-reason` attribute for telemetry.
+- `AnswerBlock` forwards `verdict?.reason` into `RedoIndicator`.
+- 8 tests across `ErrorBlock.test.tsx` (3) + new
+  `RedoIndicator.test.tsx` (5).
+
+### V-5 — Reasoning stage (opt-in, contract-driven)
+
+- New `app/agents/reasoner.py` — `ReasoningTrace{summary,
+  key_points, source, elapsed_ms}` + `reason(plan, evidence,
+  question)` entry point; runs `reasoning.md` via
+  `_llm.call_tool_use` with the `submit_reasoning` tool schema.
+  Every failure mode (LLM error, malformed output, missing skill,
+  thin evidence) returns an empty trace so the orchestrator can
+  treat reasoning as best-effort.
+- Orchestrator wires the reasoner under
+  `_budget.stage("reasoning")` (new `STAGE_BUDGETS_MS["reasoning"] =
+  400`) when `plan.requires_reasoning`. The trace is emitted as a
+  `TOKEN` event with `payload.stage="reasoning"` between EVIDENCE
+  and the responder loop, and forwarded to the responder via the
+  existing `hint` kwarg so the answer reflects it. On verifier REDO
+  the reasoning hint is preserved alongside the verifier's hint.
+- Frontend `MessagePart` union extended with `ReasoningPart`;
+  reducer routes `TOKEN(stage="reasoning")` to a dedicated
+  reasoning part instead of folding it into the prose body.
+- `ThinkingTrail` renders a "reasoning" row with the summary +
+  bullet key points + source/elapsed footer.
+- 20 tests across reasoner (10), orchestrator-reasoning (5),
+  reducer (3), ThinkingTrail (2).
+
+### V-6 — Event-order test + eval metrics
+
+- `eval/phase5_runner.py::Metrics` gains three Phase-V metrics:
+  - `tool_usage_accuracy` — over turns whose plan declared
+    `requires_data_tool`: share where every required tool produced
+    a `data_hits[]` row.
+  - `artifact_shape_accuracy` — over turns whose plan declared
+    `expected_artifact_type`: share where the responder's payload
+    matched the canonical shape.
+  - `verification_trigger_rate` — share of turns where the verifier
+    actually ran (catches coverage regressions when more turns
+    short-circuit to clarify or fall back).
+- `eval/thresholds.json` adds an `execution_contract` block with
+  the corresponding minimums (≥ 0.95 / ≥ 0.95 / ≥ 0.85).
+- New `tests/agents/test_event_order_contract.py` pins the canonical
+  SSE event order — a regression that swaps EVIDENCE and TOKEN
+  would break the UI without breaking any single-event test.
+- `docs/api.md §8.8` documents the contract: anchor sequence, branch
+  variants (REDO, BLOCK, CLARIFICATION, planner clarify, responder
+  failure), and the 5 invariants the test enforces.
+- 3 tests in `test_event_order_contract.py`.
+
+### V-7 — Docs + SUMMARY
+
+- This entry, plus `web/tests/logs/SUMMARY.md` "Phase V" row.
+- `docs/backend-testing-plan.md §14.2` — TODO: add Phase-V row noting
+  reasoner / verifier-shape / verifier-tool / event-order test files.
+
+**Backend after Phase V: 701 passed / 0 failed / 4 skipped.**
+**Frontend after Phase V: 598 passed / 0 failed / 4 skipped.**
+
+See `web/tests/logs/SUMMARY.md` → "Phase V" for row-level details.
+
+---
+
+## 17.5 Phase U — comparison / table artifact (2026-04-19)
+
+Closes the bug where *"Compare MIG, TIG, and Stick welding
+specifications."* returned prose instead of a structured table. The
+system had six artifact shapes; none was expressive enough for a
+multi-column comparison grid. Phase U adds the seventh shape —
+`table` — and the routing, prompt, schema, renderer, and hydrator to
+make it work end-to-end.
+
+- **§6.6** of `docs/api.md` extended with the canonical `table` shape
+  + row-width invariant.
+- **Backend enum** (`app/schemas/agent.py`): new `OutputType.TABLE`.
+- **Normaliser** (`app/schemas/artifact_normalise.py`): `_normalise_table_payload`
+  enforces row-width invariant, coerces non-string cells, drops
+  misaligned rows with `[prox:error] reason=table_row_width`.
+- **Planner** (`app/agents/output_agent.py`): new `specs.comparison`
+  rule placed high in `_RULES` so "compare X and Y" wins over
+  duty_cycle / setup / specs rules.
+- **Planner skill override** (`app/agents/planner.py`): `TABLE`
+  output_type → `specs_compare.md` skill.
+- **New skill** `app/skills/specs_compare.md` — `preferred_output:
+  table`, `token_cap: 1000`, canonical attribute ordering for welding
+  comparisons.
+- **Responder directive** (`app/agents/responder.py`): new `table`
+  branch with three-key canonical shape + alternative wrapping keys
+  explicitly discouraged.
+- **Frontend zod** (`web/lib/events.ts`): `TableArtifactPayloadSchema`
+  + eighth variant in `AgentArtifactSchema`.
+- **Frontend renderer** `web/components/artifacts/TableArtifact.tsx`:
+  semantic HTML table, defensive row-width check.
+- **ArtifactRouter** `case "table"` dispatch.
+- **Hydrator** (`web/store/history-hydrate.ts`): `table` joins the
+  dict-decode branch; legacy JSON-stringified payloads still decode.
+- **Tests**: ~40 new: normaliser + schema + planner + skill +
+  renderer + router + event-schema + hydrator + Playwright
+  `28-comparison-table`.
+
+See `web/tests/logs/SUMMARY.md` → "Phase U" for row-level details.
+
+---
+
+## 17.4 Phase T — artifact shape alignment (2026-04-19)
+
+Closes the reload-500 + blank-flowchart regression that surfaced
+after Phase S made the responder produce real Mermaid output.  Three
+boundaries disagreed on the artifact wire shape; the Phase T plan
+aligned them on the canonical shape documented in `docs/api.md §6.6`.
+
+- **§6.6 + §6.6.1** of `docs/api.md` rewritten to spell out the
+  canonical `content` type per `artifact_type` (str for
+  flowchart/diagram/text; dict for calculator/configurator/card) and
+  document the normalisation contract at the orchestrator boundary.
+- **New helper** (`app/schemas/artifact_normalise.py`): single
+  `normalise_artifact(output_type, payload)` that unwraps Claude's
+  dict-wrapped strings, passes dict-shape variants through, and logs
+  a `[prox:error] code=artifact_shape_mismatch` line whenever it has
+  to coerce — dashboards can count prompt drift.
+- **Orchestrator emit + persist**: `_response_event_payload` (SSE) and
+  `orchestrator_stream_query` (DB write) both route `response.artifact_payload`
+  through the normaliser before shipping.
+- **Directive tightening** (`app/agents/responder.py`): the
+  flowchart/diagram directive now tells Claude to use
+  `artifact_payload.content` (string) and explicitly *not* the
+  `mermaid` wrapping key.  The normaliser keeps accepting `mermaid`
+  for defence in depth.
+- **Schema widening** (`app/schemas/query.py`): `Artifact.content` is
+  now `str | dict` — matches the canonical shape.  `list`, `int`,
+  `bool`, `float` still rejected so future drift fails at this
+  boundary.
+- **Frontend hydrator** (`web/store/history-hydrate.ts`): flowchart
+  and diagram branches now unwrap legacy dict-wrapped strings
+  (`{mermaid: …}` / `{content: …}` / `{source: …}`) so pre-Phase-T
+  rows still render on reload.
+- **Tests**: 14 normaliser + 5 updated directive + 2 orchestrator
+  event + 8 schema + 3 hydrator + 1 Playwright `27-flowchart-live-render`.
+
+See `web/tests/logs/SUMMARY.md` → "Phase T" for row-level details.
+
+---
+
+## 17.3 Phase R — responder resilience + routing (2026-04-18)
+
+Closes the "step-by-step flowchart for setting up the welder" bug
+where the UI showed the canned `"I couldn't produce a verified
+answer"` paragraph with a Medium-confidence badge instead of a real
+answer or a useful error. Six-phase mini-plan landed together.
+
+- **§8.2** of `docs/api.md` extended: `error` event payload documents
+  the new `code` / `reason` / `retryable` shape.
+- **Config** (`app/config.py`): new `ANTHROPIC_MODEL` env override
+  (default `claude-haiku-4-5-20251001`). Removed hardcoded
+  `claude-haiku-4-5` literals from `app/agents/_llm.py` and
+  `app/services/ingestion/page_structurer.py`.
+- **LLM client** (`app/agents/_llm.py`): new `ToolCallResult` +
+  `tool_call_detailed` / `call_tool_use_detailed` surface that
+  observes `response.stop_reason` and `response.usage`. Every call
+  emits an `llm.tool_call` structured INFO line. Legacy `tool_call`
+  signature preserved for back-compat.
+- **Responder** (`app/agents/responder.py`): widen-and-retry on
+  `max_tokens` truncation (budget capped at 2048) before falling
+  back; tags the fallback with a precise reason code
+  (`responder_max_tokens` / `_api_error` / `_no_tool_use` /
+  `_unavailable`).
+- **Orchestrator** (`app/agents/orchestrator.py`): when the responder
+  returns the fallback, emit `EventType.ERROR` with
+  `code=llm_unavailable` + `reason=<tag>` + `retryable=true` and skip
+  the verifier. No more silent canned paragraph.
+- **Planner** (`app/agents/output_agent.py`): new `setup.flowchart`
+  rule catches "flowchart" / "step-by-step" / "procedure" / "setup
+  guide" queries and routes to `Intent.SETUP` + `OutputType.FLOWCHART`
+  with `setup.md` (token_cap 700). `_SETUP_MATERIAL_RE` broadened to
+  include equipment nouns (`welder`, `machine`, `equipment`, `unit`,
+  `torch`, `gun`).
+- **Persistence** (`app/routers/sessions.py`): error-turn rows now
+  annotate `agent_source = "orchestrator_error"`.
+- **Frontend**: reducer already handled `error` events correctly (Phase
+  P heritage). One new reducer test confirms the R-3 payload shape.
+  Two new Playwright specs: `25-responder-fallback-errors` and
+  `26-setup-flowchart-routing`.
+- **Tests added**: 4 LLM config + 5 truncation + 5 responder retry +
+  4 orchestrator error-path + 13 flowchart routing + 3 observability
+  = **34 new backend tests**, +1 reducer test, +2 Playwright specs.
+
+See `web/tests/logs/SUMMARY.md` → "Phase R" for row-level details.
+
+---
+
+## 17.2 Phase Q — conversation-history fidelity (2026-04-18)
+
+Post-v4 fix, six-phase mini-plan landed in one session. Pre-fix, reloading
+a session reset the ThinkingTrail to a hardcoded stub (intent=general,
+skill=general.md, no tools/evidence/verdict).
+
+- **§6.5** of `docs/api.md` extended: `SessionQueryHistoryItem` now
+  carries `plan`, `verdict`, `tool_calls`, `evidence`, `skill_used`,
+  `event_log` (all nullable for pre-Phase-Q rows).
+- **Backend schema** (`app/models/schema.py`): four new idempotent
+  `ADD COLUMN` migrations on `session_queries` — `tool_calls`,
+  `evidence`, `skill_used`, `event_log`.
+- **Backend persistence** (`app/routers/sessions.py::orchestrator_stream_query`):
+  INSERT now includes the four new fields. `tool_calls` pairs each
+  `tool_start` with its matching `tool_end` ok flag. `event_log`
+  populates only when `PROX_PERSIST_EVENT_LOG=1`.
+- **Backend read** (`app/routers/sessions.py::list_session_queries`):
+  SELECT extended; `SessionQueryHistoryItem` response fields added.
+- **Frontend hydrator** (`web/store/history-hydrate.ts`): full rewrite.
+  When `event_log` present, replay through the same reducer the live
+  path uses — byte-identical parity. Otherwise synthesise plan +
+  tool_start/end pairs + evidence + summary token + artifact + verdict
+  + done. `legacyToAgentArtifact` decode failure now records an
+  `artifact_shape_unrecognised` parseError + `[prox:error]` log line
+  instead of silently dropping.
+- **Frontend wire type** (`web/store/conversation.ts::HistoryQuery`):
+  added `plan / verdict / tool_calls / evidence / skill_used /
+  event_log / confidence / pages_cited`, all optional.
+- **Tests**: 7 new hydrator tests, 5 new `ThinkingTrail` parity tests,
+  3 observability tests, Playwright spec `24-history-thinking-trail`.
+
+See `web/tests/logs/SUMMARY.md` → "Phase Q" for the row-level changes.
+
+---
+
+## 17.1 Phase P — `answer_text` protocol-gap fix (2026-04-18)
+
+Post-v4 bug fix, landed as a 6-phase mini-plan. The orchestrator's
+final `token` / `artifact` summary event did not carry the answer
+body; frontend reducer had nothing to promote on `done`; UI rendered
+blank until reload.
+
+- **§8.2** of `docs/api.md` extended: `token` and `artifact` payloads
+  now document `answer_text`.
+- **Backend** (`app/agents/orchestrator.py::_response_event_payload`)
+  always emits `answer_text`.
+- **Frontend** (`web/lib/events.ts`, `web/store/conversation-reducer.ts`):
+  token summary variant lands directly as a `text` part; artifact
+  event with `answer_text` lands both the artifact and the text;
+  `done` without a renderable part records `done_without_body` parse
+  error + `[prox:error]` log line.
+- **UI guard** (`web/components/conversation/AnswerBlock.tsx`):
+  `DoneVariant` shows an amber "Answer not received — Reload" pill
+  when `answerText === "" && !artifact`.
+- **Tests**: 2 orchestrator tests, 4 reducer tests, 4 schema tests,
+  2 AnswerBlock tests, 2 observability tests, 2 Playwright specs
+  (`22-answer-text-live`, `23-answer-text-with-artifact`).
+
+See `tests/logs/SUMMARY.md` → "Phase P" for the row-level changes.
+
+---
+
 ## 18. What v4 still does not do (for honesty)
 
 - Does not add SSR for the chat route. Still client-rendered inside the session layout.
