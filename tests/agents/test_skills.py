@@ -7,11 +7,10 @@ import pytest
 from app.agents import _skills
 
 
-def test_twelve_skills_load():
-    # Phase W-9 added diagram_structural.md + diagram_spatial.md → 12 total.
-    # (Phase V had brought the count to 10 with reasoning / verification / specs.)
+def test_fifteen_skills_load():
+    # Phase W-9 → 12, Z-5 → 13, Z-9 → 14, Z-10 → 15.
     skills = _skills.list_skills()
-    assert len(skills) == 12
+    assert len(skills) == 15
 
 
 def test_expected_filenames():
@@ -29,6 +28,9 @@ def test_expected_filenames():
         "verification.md",
         "diagram_structural.md",  # Phase W-9
         "diagram_spatial.md",     # Phase W-9
+        "diagram_connection.md",  # Phase Z-5
+        "diagram_setup.md",       # Phase Z-9
+        "diagram_technique.md",   # Phase Z-10
     }
 
 

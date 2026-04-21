@@ -163,6 +163,34 @@ class Metrics:
     followup_route_accuracy:         float = 1.0
     claude_memory_tool_usage_rate:   float = 0.0
     fallback_rate_delta_with_memory: float = 0.0
+    # ── Phase Z — task-specific diagram accountability metrics ───────
+    # ``diagram_<kind>_pass_rate`` — share of turns whose
+    #   matched_rule was the kind's rule AND whose verdict was
+    #   ACCEPT.  Bottom-line "did the new skill ship usable
+    #   diagrams?" answer.  1.0 default when the denom is 0 (no
+    #   diagram turns on this dataset slice).
+    # ``diagram_spec_build_rate`` — share of diagram turns whose
+    #   responder built a spec (vs. fell through to the generic
+    #   fallback skill).  Low here signals the extractor stack is
+    #   missing cues.
+    # ``diagram_spec_validation_rate`` — of built specs, the share
+    #   that passed ``validate_spec()``.  Low means the consistency
+    #   or grounding layer rejects too often (data-quality issue).
+    # ``diagram_spec_confidence_p50 / p95`` — distribution of the
+    #   spec.confidence values for built specs.  A dropping p50
+    #   points at degraded extraction.
+    # ``diagram_targeted_retry_recovery_rate`` — over turns that
+    #   emitted a Z-7 reason-coded REDO: the share that converted
+    #   to ACCEPT on retry.  A proxy for the Z-8 retry engine's
+    #   corrective power.
+    diagram_connection_pass_rate:        float = 1.0
+    diagram_setup_pass_rate:             float = 1.0
+    diagram_technique_pass_rate:         float = 1.0
+    diagram_spec_build_rate:             float = 0.0
+    diagram_spec_validation_rate:        float = 1.0
+    diagram_spec_confidence_p50:         float = 0.0
+    diagram_spec_confidence_p95:         float = 0.0
+    diagram_targeted_retry_recovery_rate: float = 0.0
     p50_latency_ms:                  float = 0.0
     p95_latency_ms:                  float = 0.0
     token_cost_per_query:            float = 0.0   # mock=0; live reports real
@@ -201,6 +229,14 @@ class Metrics:
             "followup_route_accuracy":               round(self.followup_route_accuracy, 4),
             "claude_memory_tool_usage_rate":         round(self.claude_memory_tool_usage_rate, 4),
             "fallback_rate_delta_with_memory":       round(self.fallback_rate_delta_with_memory, 4),
+            "diagram_connection_pass_rate":          round(self.diagram_connection_pass_rate, 4),
+            "diagram_setup_pass_rate":               round(self.diagram_setup_pass_rate, 4),
+            "diagram_technique_pass_rate":           round(self.diagram_technique_pass_rate, 4),
+            "diagram_spec_build_rate":               round(self.diagram_spec_build_rate, 4),
+            "diagram_spec_validation_rate":          round(self.diagram_spec_validation_rate, 4),
+            "diagram_spec_confidence_p50":           round(self.diagram_spec_confidence_p50, 4),
+            "diagram_spec_confidence_p95":           round(self.diagram_spec_confidence_p95, 4),
+            "diagram_targeted_retry_recovery_rate":  round(self.diagram_targeted_retry_recovery_rate, 4),
             "p50_latency_ms":                  round(self.p50_latency_ms, 1),
             "p95_latency_ms":                  round(self.p95_latency_ms, 1),
             "token_cost_per_query":            round(self.token_cost_per_query, 2),
@@ -477,6 +513,15 @@ def run_eval(dataset: list[dict], *, document_id: str,
     followup_label_total = followup_label_hit = 0
     reasoning_for_tool_denom = mem_tool_used = 0
     fallback_total_all = 0                  # for fallback_rate_delta_with_memory
+    # Phase Z — task-specific diagram counters.  Each kind has its
+    # own denom (turns whose matched_rule was the kind's rule).
+    diagram_denoms = {"connection": 0, "setup_steps": 0, "technique": 0}
+    diagram_accepts = {"connection": 0, "setup_steps": 0, "technique": 0}
+    diagram_spec_built = 0           # turns whose responder produced a spec
+    diagram_spec_valid = 0           # built specs that also validated
+    diagram_spec_confidences: list[float] = []
+    targeted_retry_attempts = 0      # REDOs with a Z-7 reason code
+    targeted_retry_recoveries = 0    # …that converted to ACCEPT on retry
     latencies_ms: list[int] = []
     per_category: dict[str, dict[str, int]] = {}
     misses: dict[str, list[str]] = {
@@ -786,6 +831,63 @@ def run_eval(dataset: list[dict], *, document_id: str,
             if getattr(rtrace, "tool_calls_count", 0) > 0:
                 mem_tool_used += 1
 
+        # Phase Z — task-specific diagram accountability.  The pass
+        # rate denom is the kind's own ``matched_rule``; the spec
+        # build/validate counters run across every diagram turn so
+        # we can diff "tried to build but failed" from "spec built
+        # but validator rejected."  Retry recovery is approximated
+        # by matching a Z-7 reason-coded REDO event against the
+        # final verdict's ACCEPT — the trace has the full trail.
+        matched_rule = result.plan.matched_rule or ""
+        if matched_rule == "diagram.connection":
+            diagram_denoms["connection"] += 1
+            if result.verification and result.verification.action.value == "accept":
+                diagram_accepts["connection"] += 1
+        elif matched_rule == "diagram.setup_steps":
+            diagram_denoms["setup_steps"] += 1
+            if result.verification and result.verification.action.value == "accept":
+                diagram_accepts["setup_steps"] += 1
+        elif matched_rule == "diagram.technique":
+            diagram_denoms["technique"] += 1
+            if result.verification and result.verification.action.value == "accept":
+                diagram_accepts["technique"] += 1
+
+        if matched_rule.startswith("diagram.") and matched_rule in (
+            "diagram.connection", "diagram.setup_steps", "diagram.technique",
+        ):
+            spec_obj = (
+                getattr(result.response, "diagram_spec", None)
+                if result.response is not None else None
+            )
+            if spec_obj is not None:
+                diagram_spec_built += 1
+                diagram_spec_confidences.append(float(spec_obj.confidence))
+                from app.agents.output_agent import validate_spec  # noqa: PLC0415
+                retrieved_pages = {c.page_number for c in result.evidence.chunks}
+                vr = validate_spec(spec_obj, retrieved_pages=retrieved_pages)
+                if vr.ok:
+                    diagram_spec_valid += 1
+
+            # Targeted-retry recovery — any REDO event whose reason
+            # starts with a Z-7 code counts as an attempt; the turn's
+            # final verdict being ACCEPT counts as recovery.
+            from app.schemas.agent import EventType as _EvT3  # noqa: PLC0415
+            z7_prefixes = (
+                "spec_grounded", "invalid_polarity", "edge_unbalanced",
+                "step_order_inverted", "missing_technique_label",
+            )
+            fired = [
+                ev for ev in result.events
+                if ev.type == _EvT3.REDO and any(
+                    str(ev.payload.get("reason", "")).startswith(p)
+                    for p in z7_prefixes
+                )
+            ]
+            if fired:
+                targeted_retry_attempts += len(fired)
+                if result.verification and result.verification.action.value == "accept":
+                    targeted_retry_recoveries += len(fired)
+
         # clarification_on_ambiguous
         if should_clarify:
             ambiguous_total += 1
@@ -850,6 +952,36 @@ def run_eval(dataset: list[dict], *, document_id: str,
         followup_route_accuracy=(followup_label_hit / followup_label_total) if followup_label_total else 1.0,
         claude_memory_tool_usage_rate=(mem_tool_used / reasoning_for_tool_denom) if reasoning_for_tool_denom else 0.0,
         fallback_rate_delta_with_memory=(fallback_total_all / total) if total else 0.0,
+        # Phase Z task-specific rates.  Default 1.0 on empty denoms
+        # so a dataset without diagram turns doesn't falsely alarm.
+        diagram_connection_pass_rate=(
+            diagram_accepts["connection"] / diagram_denoms["connection"]
+        ) if diagram_denoms["connection"] else 1.0,
+        diagram_setup_pass_rate=(
+            diagram_accepts["setup_steps"] / diagram_denoms["setup_steps"]
+        ) if diagram_denoms["setup_steps"] else 1.0,
+        diagram_technique_pass_rate=(
+            diagram_accepts["technique"] / diagram_denoms["technique"]
+        ) if diagram_denoms["technique"] else 1.0,
+        diagram_spec_build_rate=(
+            diagram_spec_built / sum(diagram_denoms.values())
+        ) if sum(diagram_denoms.values()) else 0.0,
+        diagram_spec_validation_rate=(
+            diagram_spec_valid / diagram_spec_built
+        ) if diagram_spec_built else 1.0,
+        diagram_spec_confidence_p50=(
+            statistics.median(diagram_spec_confidences)
+            if diagram_spec_confidences else 0.0
+        ),
+        diagram_spec_confidence_p95=(
+            _percentile(
+                [int(c * 1000) for c in diagram_spec_confidences], 95,
+            ) / 1000.0
+            if diagram_spec_confidences else 0.0
+        ),
+        diagram_targeted_retry_recovery_rate=(
+            targeted_retry_recoveries / targeted_retry_attempts
+        ) if targeted_retry_attempts else 0.0,
         p50_latency_ms=float(p50),
         p95_latency_ms=float(p95),
         token_cost_per_query=0.0,  # mock mode — live mode populates this
@@ -923,6 +1055,16 @@ def format_report(metrics: Metrics) -> str:
     out.append(f"  followup_route_accuracy:           {metrics.followup_route_accuracy:.3f}   (target ≥ 0.90)")
     out.append(f"  claude_memory_tool_usage_rate:     {metrics.claude_memory_tool_usage_rate:.3f}   (advisory — depends on flag)")
     out.append(f"  fallback_rate_delta_with_memory:   {metrics.fallback_rate_delta_with_memory:.3f}   (absolute fallback rate with memory on)")
+    out.append("")
+    out.append("[task-specific diagrams — Phase Z]")
+    out.append(f"  diagram_connection_pass_rate:      {metrics.diagram_connection_pass_rate:.3f}   (target ≥ 0.90)")
+    out.append(f"  diagram_setup_pass_rate:           {metrics.diagram_setup_pass_rate:.3f}   (target ≥ 0.90)")
+    out.append(f"  diagram_technique_pass_rate:       {metrics.diagram_technique_pass_rate:.3f}   (target ≥ 0.85)")
+    out.append(f"  diagram_spec_build_rate:           {metrics.diagram_spec_build_rate:.3f}   (target ≥ 0.80)")
+    out.append(f"  diagram_spec_validation_rate:      {metrics.diagram_spec_validation_rate:.3f}   (target ≥ 0.95)")
+    out.append(f"  diagram_spec_confidence_p50:       {metrics.diagram_spec_confidence_p50:.3f}   (target ≥ 0.70)")
+    out.append(f"  diagram_spec_confidence_p95:       {metrics.diagram_spec_confidence_p95:.3f}   (advisory)")
+    out.append(f"  diagram_targeted_retry_recovery:   {metrics.diagram_targeted_retry_recovery_rate:.3f}   (target ≥ 0.60)")
     out.append("")
     out.append(f"  p50_latency_ms:               {metrics.p50_latency_ms:.1f}   (target ≤ 800)")
     out.append(f"  p95_latency_ms:               {metrics.p95_latency_ms:.1f}   (target ≤ 2000)")

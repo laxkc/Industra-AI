@@ -27,6 +27,7 @@ import logging
 from typing import Any
 
 from app.agents import _llm, _skills
+from app.agents import output_agent as _oa
 from app.schemas.agent import (
     Citation,
     Evidence,
@@ -297,6 +298,30 @@ def _render_output_shape_directive(
     return header + "\n" + body
 
 
+# ── Phase Z-6 — spec-render directive ──────────────────────────────────────
+# When a task-specific diagram skill has a validated spec, we prepend
+# the spec as a JSON block above the evidence block.  Claude's
+# prompt-side contract (in ``diagram_connection.md``) says the spec
+# is authoritative; the verifier (Z-7) enforces it after render.
+
+def _render_spec_directive(spec, base_user_message: str) -> str:
+    """Prepend a ``SPEC:\\n<JSON>`` block above the existing evidence
+    block in the user message.  ``spec`` must be a Pydantic model
+    with ``model_dump``.  Never raises — bad shapes fall through to
+    an empty prepend and the responder continues without the block.
+    """
+    try:
+        import json  # noqa: PLC0415
+        dump = spec.model_dump(mode="json")
+        payload = json.dumps(dump, indent=2, default=str)
+    except Exception:  # pragma: no cover — defensive
+        return base_user_message
+    return (
+        f"SPEC (authoritative — render this verbatim, do not invent):\n"
+        f"```json\n{payload}\n```\n\n{base_user_message}"
+    )
+
+
 # ── Response parsing ────────────────────────────────────────────────────────
 
 def _coerce_citation(raw: Any, default_tool: str) -> Citation | None:
@@ -391,17 +416,119 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
     Claude can correct ungrounded / paraphrased content without losing
     the original evidence.
     """
-    skill = _skills.get_skill(plan.skill) or _skills.default_skill()
+    # ── Phase Z-6 — spec-render ladder (pre-Claude dispatch) ────────────
+    # When ``plan.skill`` is spec-backed (connection / setup / technique),
+    # try to build a validated :class:`DiagramSpec` and choose the
+    # render path based on its confidence.  Falls through to the
+    # skill's ``fallback_skill`` when the spec is absent / invalid /
+    # below the confidence floor, so the turn never errors on a spec
+    # miss — it just loses the deterministic guarantee.
+    diagram_spec = None
+    degraded = False
+    skill_filename = plan.skill
+    if _oa.is_spec_backed_skill(plan.skill):
+        from app import config as _cfg  # noqa: PLC0415
+        contract = _oa.contract_for(plan.matched_rule)
+        spec = _oa.build_diagram_spec(plan, evidence)
+        min_conf = float(contract.min_spec_confidence or _cfg.DIAGRAM_SPEC_CONFIDENCE_MIN)
+        degraded_floor = float(_cfg.DIAGRAM_SPEC_CONFIDENCE_DEGRADED)
+        fallback = contract.fallback_skill
+        use_spec = False
+
+        # Phase Z-13 — dedicated ``spec.build`` logger.  One INFO line
+        # per spec-build attempt, keyed to the skill so the log
+        # ingester can roll up per-kind stats (docs/api.md §10).
+        _build_log = logging.getLogger("spec.build")
+        _validate_log = logging.getLogger("spec.validate")
+
+        if spec is None:
+            _build_log.info(
+                "skill=%s built=False reason=builder_returned_none",
+                plan.skill,
+            )
+        elif _cfg.DIAGRAM_SPEC_VALIDATION_ENABLED:
+            retrieved_pages = {c.page_number for c in evidence.chunks}
+            vr = _oa.validate_spec(spec, retrieved_pages=retrieved_pages)
+            _validate_log.info(
+                "skill=%s kind=%s ok=%s failures=%d first_code=%s",
+                plan.skill, spec.kind, vr.ok, len(vr.failures),
+                vr.failures[0].code if vr.failures else None,
+            )
+            if vr.ok:
+                # Validation passed — gate on confidence band.
+                if spec.confidence < degraded_floor:
+                    _build_log.info(
+                        "skill=%s kind=%s built=True conf=%.3f reason=confidence_below_floor",
+                        plan.skill, spec.kind, spec.confidence,
+                    )
+                elif spec.confidence < min_conf:
+                    diagram_spec = spec
+                    degraded = True
+                    use_spec = True
+                    _build_log.info(
+                        "skill=%s kind=%s built=True conf=%.3f band=degraded",
+                        plan.skill, spec.kind, spec.confidence,
+                    )
+                else:
+                    diagram_spec = spec
+                    use_spec = True
+                    _build_log.info(
+                        "skill=%s kind=%s built=True conf=%.3f band=normal",
+                        plan.skill, spec.kind, spec.confidence,
+                    )
+        else:
+            # Validation flag off — trust the spec as-is when built.
+            if spec.confidence < degraded_floor:
+                _build_log.info(
+                    "skill=%s kind=%s built=True conf=%.3f reason=confidence_below_floor",
+                    plan.skill, spec.kind, spec.confidence,
+                )
+            elif spec.confidence < min_conf:
+                diagram_spec = spec
+                degraded = True
+                use_spec = True
+                _build_log.info(
+                    "skill=%s kind=%s built=True conf=%.3f band=degraded (validation_off)",
+                    plan.skill, spec.kind, spec.confidence,
+                )
+            else:
+                diagram_spec = spec
+                use_spec = True
+                _build_log.info(
+                    "skill=%s kind=%s built=True conf=%.3f band=normal (validation_off)",
+                    plan.skill, spec.kind, spec.confidence,
+                )
+
+        if not use_spec and fallback:
+            # Fall through to the generic skill so Claude still renders
+            # something instead of erroring out on a bad spec.
+            skill_filename = fallback
+            _build_log.info(
+                "skill=%s fallback=%s", plan.skill, fallback,
+            )
+
+    skill = _skills.get_skill(skill_filename) or _skills.default_skill()
     system_prompt = _skills.render_system_prompt(skill)
 
     user_message = render_evidence_block(
         evidence, plan.raw_question or "",
         output_type=plan.output_type, intent=plan.intent,
     )
+    if diagram_spec is not None:
+        user_message = _render_spec_directive(diagram_spec, user_message)
     if hint:
         user_message = (
             f"{user_message}\n\nVERIFIER HINT (address before submitting):\n{hint}"
         )
+
+    # Phase Z-6 — attach the spec + degraded flag to every response we
+    # return (normal, retry, fallback) so the verifier and trace see
+    # them without the responder branching on return path.
+    def _finalize(resp: Response) -> Response:
+        if diagram_spec is not None:
+            resp.diagram_spec = diagram_spec
+            resp.degraded = degraded
+        return resp
 
     def _effective_reason(result: "_llm.ToolCallResult", parsed_ok: bool) -> str:
         """Derive the precise failure tag for one attempt.
@@ -429,7 +556,7 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
     )
     resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
     if resp is not None:
-        return resp
+        return _finalize(resp)
 
     # Phase R-2: if the first call truncated mid-tool_use, retry once
     # with a widened budget before falling through to the repair path.
@@ -446,7 +573,7 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
         )
         resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
         if resp is not None:
-            return resp
+            return _finalize(resp)
         last_reason = _effective_reason(result, parsed_ok=False)
 
     # Repair retry — re-send with an explicit instruction.  Uses the
@@ -472,7 +599,7 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
     )
     resp = _parse_tool_output(result.tool_input, skill.filename) if result else None
     if resp is not None:
-        return resp
+        return _finalize(resp)
     last_reason = _effective_reason(result, parsed_ok=False)
 
     # Safe fallback — surface retrieved pages even when Claude is
@@ -495,4 +622,4 @@ def respond(plan: Plan, evidence: Evidence, *, hint: str | None = None) -> Respo
             page=c.page_number, section=c.section_heading,
             chunk_id=c.chunk_id, source_tool=c.source_tool,
         ))
-    return fallback_response(citations=fallback_cites, reason=reason_tag)
+    return _finalize(fallback_response(citations=fallback_cites, reason=reason_tag))

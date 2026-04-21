@@ -242,6 +242,50 @@ def list_session_documents(session_id: str) -> SessionDocumentsResponse:
         )
 
 
+# ── GET /sessions/{session_id}/starter-questions ─────────────────────────────
+
+from app.schemas.starter import StarterQuestionsResponse  # noqa: E402
+from app.services.starter_questions import generate_starter_questions  # noqa: E402
+
+
+@router.get(
+    "/{session_id}/starter-questions",
+    response_model=StarterQuestionsResponse,
+)
+def list_starter_questions(session_id: str) -> StarterQuestionsResponse:
+    """Four starter prompts tailored to the session's embedded docs.
+
+    Forge v6 Ready-summary fuel — surfaced by the client's
+    `useStarterQuestions(sessionId)` hook.  Returns 422 when the session
+    has no embedded docs yet (client falls back to curated prompts).
+    Tier-a heuristic only; LLM rewrite is S-3.
+    """
+    with get_db() as conn:
+        session_row = conn.execute(
+            "SELECT id FROM sessions WHERE id = %s",
+            (session_id,),
+        ).fetchone()
+        if not session_row:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        embedded_count_row = conn.execute(
+            """
+            SELECT COUNT(*) AS n
+            FROM documents
+            WHERE session_id = %s AND status = 'embedded'
+            """,
+            (session_id,),
+        ).fetchone()
+    if not embedded_count_row or embedded_count_row["n"] == 0:
+        raise HTTPException(
+            status_code=422,
+            detail="No embedded documents yet — retry once indexing completes.",
+        )
+
+    items = generate_starter_questions(session_id)
+    return StarterQuestionsResponse(items=items)
+
+
 # ── POST /sessions/{session_id}/documents (file upload) ──────────────────────
 
 import uuid  # noqa: E402
@@ -274,6 +318,8 @@ async def upload_session_document(
         )
 
     file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     # Generate document_id in Python so we can save the file before INSERT
     document_id = str(uuid.uuid4())

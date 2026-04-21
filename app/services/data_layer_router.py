@@ -90,11 +90,28 @@ def _is_duty_cycle(q: str) -> bool:
 
 
 def _is_polarity(q: str) -> bool:
-    return _any(
+    # Primary polarity keywords.
+    if _any(
         q,
         "polarity", "dcep", "dcen", "electrode positive",
         "electrode negative", "which socket", "ground clamp cable",
-    )
+    ):
+        return True
+    # Phase Z — connection-diagram queries need the polarity lookup
+    # because the ConnectionSpec builder derives the
+    # electrode/ground socket labels from the polarity_matrix
+    # entry.  Narrow patterns — require both a connection verb AND
+    # a welding-equipment noun in the same query so we don't
+    # hijack unrelated "plug in the welder" / "connect the cable"
+    # setup questions.
+    connection_verbs = ("connect", "hook up", "hook-up", "plug in", "wire up")
+    equipment_nouns = ("torch", "gun", "electrode holder", "welding cable",
+                        "ground clamp", "return lead", "mig gun", "tig torch")
+    if any(v in q for v in connection_verbs) and any(n in q for n in equipment_nouns):
+        return True
+    if _any(q, "connection diagram", "cable routing diagram"):
+        return True
+    return False
 
 
 def _is_gas_flow(q: str) -> bool:

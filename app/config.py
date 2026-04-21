@@ -21,6 +21,20 @@ DOCUMENTS_DIR = STORAGE_ROOT / "documents"
 # ── API keys ──────────────────────────────────────────────────────────────────
 ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
 
+# ── Public-boundary auth + CORS ───────────────────────────────────────────────
+# When API_KEY_SECRET is set, every non-/api/health request must carry
+# X-API-Key: <value>. Unset = dev mode (auth disabled).
+API_KEY_SECRET: str | None = os.environ.get("API_KEY_SECRET") or None
+
+# Comma-separated CORS allow-list. Defaults cover localhost:3000.
+ALLOWED_ORIGINS: list[str] = [
+    o.strip()
+    for o in os.environ.get(
+        "ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    ).split(",")
+    if o.strip()
+]
+
 # Single source of truth for the Claude model id used by the responder
 # and the ingestion page-structurer.  Override per-deploy by setting
 # ``ANTHROPIC_MODEL`` in the env; default is the dated Haiku 4.5
@@ -166,6 +180,19 @@ SESSION_MEMORY_PREFERENCES_ENABLED: bool = _env_bool("SESSION_MEMORY_PREFERENCES
 SESSION_MEMORY_READ_BUDGET_MS:  int = _env_int("SESSION_MEMORY_READ_BUDGET_MS",  default=50)
 SESSION_MEMORY_WRITE_BUDGET_MS: int = _env_int("SESSION_MEMORY_WRITE_BUDGET_MS", default=100)
 SESSION_MEMORY_TTL_DAYS: int = _env_int("SESSION_MEMORY_TTL_DAYS", default=30)
+
+# ── Phase Z — task-specific diagram skills (connection / setup / technique) ──
+# Skill flags (route each rule on or off, independent rollout):
+DIAGRAM_CONNECTION_ENABLED:   bool = _env_bool("DIAGRAM_CONNECTION_ENABLED",   default=False)
+DIAGRAM_SETUP_STEPS_ENABLED:  bool = _env_bool("DIAGRAM_SETUP_STEPS_ENABLED",  default=False)
+DIAGRAM_TECHNIQUE_ENABLED:    bool = _env_bool("DIAGRAM_TECHNIQUE_ENABLED",    default=False)
+# Reliability-layer flags (each gates a verifier / responder seam):
+DIAGRAM_SPEC_VALIDATION_ENABLED:   bool = _env_bool("DIAGRAM_SPEC_VALIDATION_ENABLED",   default=False)
+DIAGRAM_SEMANTIC_VERIFIER_ENABLED: bool = _env_bool("DIAGRAM_SEMANTIC_VERIFIER_ENABLED", default=False)
+DIAGRAM_TARGETED_RETRY_ENABLED:    bool = _env_bool("DIAGRAM_TARGETED_RETRY_ENABLED",    default=False)
+# Confidence bands — responder render-ladder thresholds.
+DIAGRAM_SPEC_CONFIDENCE_MIN:       float = float(os.environ.get("DIAGRAM_SPEC_CONFIDENCE_MIN", 0.7))
+DIAGRAM_SPEC_CONFIDENCE_DEGRADED:  float = float(os.environ.get("DIAGRAM_SPEC_CONFIDENCE_DEGRADED", 0.4))
 
 
 def ensure_storage_dirs() -> None:

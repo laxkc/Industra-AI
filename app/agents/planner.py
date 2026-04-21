@@ -212,10 +212,15 @@ def _needs_clarification(
             "and what material or thickness are you working with?"
         )
     if _oa.detect_subtype_ambiguity(question):
+        # Covers both the spatial-vs-structural case (pre-Z) and the
+        # Z-11 task-specific collision (connection × setup_steps ×
+        # technique).  The four branches let the user pick the intent
+        # the diagram should emphasise without us guessing.
         return True, (
-            "Do you want a diagram showing the connections and parts "
-            "(wiring / components), or one showing how to hold and "
-            "position (angle / distance)?"
+            "Which diagram would help most? "
+            "Connections & parts (wiring), "
+            "setup steps (ordered assembly), "
+            "or technique (angle / direction / motion)?"
         )
     # Rule fallback confidence too low → ask for specifics.
     if decision.source == "fallback" and decision.confidence < 0.5:
@@ -403,12 +408,27 @@ def plan_query(
         expansions = [q]
 
     skill = _INTENT_TO_SKILL.get(decision.intent, "general.md")
+    # Phase Z — task-specific diagram rules override the generic
+    # output-type mapping.  ``diagram.connection`` / ``diagram.setup_steps``
+    # / ``diagram.technique`` share their ``OutputType`` with the
+    # pre-Z generic skills (``diagram.structural`` /
+    # ``diagram.spatial``), so without this branch the responder
+    # always loaded the fallback skill and the spec-render ladder
+    # never ran.  Match on ``matched_rule`` first so task-specific
+    # wins; fall through to the output-type map otherwise.
+    _Z_RULE_TO_SKILL: dict[str, str] = {
+        "diagram.connection":   "diagram_connection.md",
+        "diagram.setup_steps":  "diagram_setup.md",
+        "diagram.technique":    "diagram_technique.md",
+    }
+    if decision.matched_rule in _Z_RULE_TO_SKILL:
+        skill = _Z_RULE_TO_SKILL[decision.matched_rule]
     # Output-type overrides — when the planner picks an OutputType
     # that has its own skill, route to that skill instead of the
     # intent-default.  Pattern started in Phase U (TABLE →
     # specs_compare.md); Phase W-9 adds the diagram subtypes so
     # the responder's system prompt matches the rendered shape.
-    if decision.output_type == OutputType.TABLE:
+    elif decision.output_type == OutputType.TABLE:
         skill = "specs_compare.md"
     elif decision.output_type == OutputType.DIAGRAM_STRUCTURAL:
         skill = "diagram_structural.md"

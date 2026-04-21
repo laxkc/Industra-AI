@@ -156,16 +156,110 @@ _STRUCTURAL_CUE_RE = re.compile(
 )
 
 
-def detect_subtype_ambiguity(question: str) -> bool:
-    """True when ``question`` triggers BOTH spatial and structural cues.
+# Phase Z-3 — connection-task cues.  More specific than the generic
+# structural / polarity regexes: anchored on connection verbs +
+# socket / clamp / gas-hose nouns so queries like "how do I connect
+# the MIG torch?" / "where does the ground clamp plug in?" / "cable
+# routing on the welder" fire this rule first.  Keep it strict —
+# we'd rather miss a borderline query (fall through to
+# diagram.structural) than over-route generic setup queries here.
+_CONNECTION_CUE_RE = re.compile(
+    r"\b(?:"
+    # Verb-led: connect / wire / hook up / plug in, optional qualifier
+    # words (0-4), then a welding-equipment noun.
+    r"(?:connect|wire|hook[- ]up|plug\s+in)\s+(?:\w+\s+){0,4}"
+    r"(?:welder|machine|unit|torch|gun|clamp|cable|hose|bottle|regulator|feeder|electrode|workpiece)|"
+    # Noun-led: "how / where does the <noun> <connect-verb>?".
+    r"(?:where does|where do|how does|how do) (?:the )?[\w\- ]{2,40}? "
+    r"(?:connect|wire|plug|hook)|"
+    # Explicit connection-diagram nouns.
+    r"(?:connection|cable|gas hose|ground lead|ground cable) (?:diagram|routing)|"
+    # Direct socket / plug references.
+    r"which\s+(?:socket|terminal|port)|"
+    r"(?:electrode|ground|work)\s+socket"
+    r")\b",
+    re.I,
+)
 
-    Used by the planner to emit a subtype-disambiguation clarification
-    ("connections & parts, or how to hold & position?") instead of
-    picking one subtype arbitrarily.  Narrow gate — both regexes must
-    fire — so unambiguous queries are untouched.
+
+# Phase Z-9 — ordered-steps cues.  Matches procedural requests that
+# want a pictorial DAG of assembly steps (not the flowchart, which
+# is intent-level; this is artifact-level).  Keep it strict so it
+# doesn't over-route generic setup queries that the configurator
+# handles well.
+_SETUP_STEPS_CUE_RE = re.compile(
+    r"\b(?:"
+    r"step[-\s]by[-\s]step|"
+    r"ordered\s+(?:steps?|setup|assembly|instructions?)|"
+    r"sequence\s+of\s+(?:steps?|setup|assembly)|"
+    r"in\s+order\s+(?:to\s+)?(?:set\s*up|setup|configure|assemble|install)|"
+    r"flowchart\s+of\s+(?:the\s+)?(?:setup|assembly)"
+    r")\b",
+    re.I,
+)
+
+
+# Phase Z-10 — technique cues.  Matches queries about angles, travel
+# speeds, push-vs-drag, weave-vs-stringer, torch orientation.  Runs
+# against spatial diagrams (SVG output).  Kept strict — wider nets
+# ("direction") caught unrelated setup queries in test.
+_TECHNIQUE_CUE_RE = re.compile(
+    r"\b(?:"
+    # Geometric quantities.
+    r"(?:torch|rod|electrode)\s+angle|"
+    r"(?:travel|welding)\s+speed|"
+    r"stick[- ]?out|arc\s+length|"
+    # Direction-of-travel queries.
+    r"push\s+(?:vs\.?|or)\s+drag|forehand\s+(?:vs\.?|or)\s+backhand|"
+    r"push\s+or\s+pull|"
+    r"direction\s+of\s+(?:travel|welding)|"
+    # Motion-pattern queries.
+    r"weave\s+(?:vs\.?|or)\s+stringer|stringer\s+(?:vs\.?|or)\s+weave|"
+    r"weave(?:ing)?\s+(?:pattern|technique)|"
+    r"uphill\s+(?:vs\.?|or)\s+downhill|"
+    # "what angle for … " / "what speed for … "
+    r"what\s+angle\s+for|what\s+(?:travel\s+)?speed\s+for"
+    r")\b",
+    re.I,
+)
+
+
+def detect_subtype_ambiguity(question: str) -> bool:
+    """True when ``question`` has ambiguous cues across diagram
+    subtypes.  Used by the planner to emit a clarification rather
+    than silently pick the first matching rule.
+
+    Two classes of ambiguity fire:
+
+    1. **Spatial vs. structural** (pre-Z) — both generic diagram
+       cue families match (e.g. "how is the torch connected, and
+       how do I hold it").  This is the original W-9 gate.
+
+    2. **Task-specific collision** (Z-11) — two or more of the
+       task-specific rules (``connection`` / ``setup_steps`` /
+       ``technique``) match the same query *AND* their feature
+       flags are on.  The flag check keeps the clarifier from
+       firing on a toggle the user can't act on.
+
+    Narrow gate — unambiguous queries are untouched.
     """
     q = question or ""
-    return bool(_SPATIAL_CUE_RE.search(q) and _STRUCTURAL_CUE_RE.search(q))
+    if _SPATIAL_CUE_RE.search(q) and _STRUCTURAL_CUE_RE.search(q):
+        return True
+
+    # Phase Z-11 — collision across the three task-specific rules.
+    from app import config as _cfg  # noqa: PLC0415
+    task_hits = 0
+    if _cfg.DIAGRAM_CONNECTION_ENABLED and _CONNECTION_CUE_RE.search(q):
+        task_hits += 1
+    if _cfg.DIAGRAM_SETUP_STEPS_ENABLED and _SETUP_STEPS_CUE_RE.search(q):
+        task_hits += 1
+    if _cfg.DIAGRAM_TECHNIQUE_ENABLED and _TECHNIQUE_CUE_RE.search(q):
+        task_hits += 1
+    if task_hits >= 2:
+        return True
+
+    return False
 
 
 _RULES: list[tuple[str, object, Intent, OutputType]] = [
@@ -185,6 +279,16 @@ _RULES: list[tuple[str, object, Intent, OutputType]] = [
     ("image.figure",          re.compile(r"\b(?:explain the|show me|what'?s in the)\s+(?:\w+\s+){0,2}(?:figure|image|diagram|picture|photo|chart|schematic)\b|\b(?:figure|image|diagram) on page\b", re.I),
         Intent.IMAGE_EXPLAIN, OutputType.TEXT),
 
+    # Phase Z-10 — task-specific technique diagram.  Runs BEFORE
+    # the generic ``diagram.spatial`` so queries that carry a
+    # specific technique cue ("what angle for 7018?", "push vs
+    # drag?", "weave or stringer?") land on the deterministic
+    # spec path.  Falls through to ``diagram_spatial.md`` when the
+    # flag is off, the spec's confidence is too low, or none of the
+    # three extraction paths fired.
+    ("diagram.technique",      _TECHNIQUE_CUE_RE,
+        Intent.SETUP, OutputType.DIAGRAM_SPATIAL),
+
     # Phase W-8 — diagram subtypes.  Spatial runs before structural
     # because spatial cues are more specific (gun / torch angle, body
     # position); a query that matches both fires the ambiguity
@@ -194,6 +298,32 @@ _RULES: list[tuple[str, object, Intent, OutputType]] = [
     # accidentally route spatial queries to the configurator.
     ("diagram.spatial",        _SPATIAL_CUE_RE,
         Intent.SETUP, OutputType.DIAGRAM_SPATIAL),
+
+    # Phase Z-3 — task-specific connection diagram.  Runs BEFORE
+    # ``diagram.structural`` and ``polarity.diagram`` so "how do I
+    # connect the MIG torch?" / "where does the ground clamp plug in?"
+    # lands on the deterministic spec path, not the free-form
+    # structural skill.  Feature-flagged — when
+    # ``DIAGRAM_CONNECTION_ENABLED`` is False the rule is skipped
+    # entirely and existing polarity.diagram + diagram.structural
+    # handle the query (pre-Z behaviour).  Contract's
+    # ``fallback_skill`` is the generic structural skill so a
+    # low-confidence spec still produces a reasonable render.
+    ("diagram.connection",     _CONNECTION_CUE_RE,
+        Intent.SETUP, OutputType.DIAGRAM_STRUCTURAL),
+
+    # Phase Z-9 — ordered-steps setup diagram.  Targets procedural
+    # queries ("step-by-step setup", "ordered assembly", "in order")
+    # — narrative chunk text is the source of truth, so the spec
+    # builder scans retrieved chunks for enumerated / ordinal-leader
+    # markers and assembles a linear DAG.  Flag-gated by
+    # ``DIAGRAM_SETUP_STEPS_ENABLED``; falls through to the existing
+    # ``setup.flowchart`` when disabled or when the spec can't be
+    # built.  Runs BEFORE ``setup.flowchart`` so the tighter cue
+    # wins.
+    ("diagram.setup_steps",    _SETUP_STEPS_CUE_RE,
+        Intent.SETUP, OutputType.DIAGRAM_STRUCTURAL),
+
     ("diagram.structural",     _STRUCTURAL_CUE_RE,
         Intent.SETUP, OutputType.DIAGRAM_STRUCTURAL),
 
@@ -331,6 +461,20 @@ class RuleContract:
     requires_reasoning: bool = False
     expected_artifact_type: OutputType | None = None
     generative_grounding: str = "n/a"
+    # Phase Z-3 — task-specific diagram skills carry two extra fields
+    # that drive the responder's spec-render ladder.  Default values
+    # preserve pre-Z behaviour on every existing rule.
+    #
+    #   * ``min_spec_confidence`` — below this, the responder falls
+    #     through to ``fallback_skill`` (or the generic diagram skill
+    #     when fallback is ``None``) rather than rendering with a
+    #     low-quality spec.  Non-diagram rules leave it at ``0.0`` so
+    #     the gate is a no-op.
+    #   * ``fallback_skill`` — which skill markdown to use when the
+    #     spec isn't built or fails validation.  ``None`` for every
+    #     skill that already IS the fallback.
+    min_spec_confidence: float = 0.0
+    fallback_skill: str | None = None
 
 
 _DEFAULT_CONTRACT = RuleContract()
@@ -374,6 +518,51 @@ _RULE_CONTRACTS: dict[str, RuleContract] = {
         requires_reasoning=True,
         expected_artifact_type=OutputType.DIAGRAM_STRUCTURAL,
         generative_grounding="hard",
+    ),
+    # Phase Z-3 — task-specific connection diagram.  Deterministic
+    # spec built from ``lookup_polarity`` + retrieved chunks; Claude
+    # renders Mermaid from the spec rather than free-writing nodes.
+    # Reasoning NOT required (the spec is deterministic, no LLM
+    # planning step).  ``min_spec_confidence=0.7`` gates the render
+    # — below it, the responder falls through to the generic
+    # ``diagram.structural`` skill.
+    "diagram.connection":      RuleContract(
+        requires_data_tool=True,
+        required_tool_names=["lookup_polarity"],
+        requires_reasoning=False,
+        expected_artifact_type=OutputType.DIAGRAM_STRUCTURAL,
+        generative_grounding="hard",
+        min_spec_confidence=0.7,
+        fallback_skill="diagram_structural.md",
+    ),
+    # Phase Z-9 — ordered-steps setup.  Narrative chunks are the
+    # source of truth; no specific data tool required.  Reasoning
+    # helps the responder pick which of the (up to 8) steps matters
+    # for the current parameterised query.  Hard-grounded: every
+    # step label must appear in evidence.  Falls through to
+    # ``setup.flowchart`` when the spec can't be assembled or its
+    # confidence is below the render floor.
+    "diagram.setup_steps":     RuleContract(
+        requires_data_tool=False,
+        requires_reasoning=True,
+        expected_artifact_type=OutputType.DIAGRAM_STRUCTURAL,
+        generative_grounding="hard",
+        min_spec_confidence=0.7,
+        fallback_skill="diagram_structural.md",
+    ),
+    # Phase Z-10 — technique SVG.  Numerics / direction / motion
+    # extracted via three parallel paths; any firing produces a
+    # spec.  Reasoning helps Claude pick the right spatial scaffold
+    # given the signal mix.  Soft-with-constraints grounding per
+    # W-11 (numerics verbatim; labels interpreted).  Falls through
+    # to ``diagram_spatial.md`` when the spec can't be built.
+    "diagram.technique":       RuleContract(
+        requires_data_tool=False,
+        requires_reasoning=True,
+        expected_artifact_type=OutputType.DIAGRAM_SPATIAL,
+        generative_grounding="soft_with_constraints",
+        min_spec_confidence=0.7,
+        fallback_skill="diagram_spatial.md",
     ),
     # Phase W-8 — spatial diagram (geometry).  No retrieval data tool
     # required — the reasoner produces a spatial scaffold from LLM
@@ -502,12 +691,27 @@ def classify(question: str) -> OutputDecision:
             confidence=0.0, source="fallback",
         )
 
+    # Phase Z-3 — task-specific diagram skills are feature-flagged.
+    # When their flag is off the rule is silently skipped so the
+    # previous rule (polarity.diagram / diagram.structural) owns the
+    # query — pre-Z behaviour is bit-identical with every flag False.
+    from app import config as _cfg  # noqa: PLC0415
+    _skill_gates: dict[str, bool] = {
+        "diagram.connection":   bool(_cfg.DIAGRAM_CONNECTION_ENABLED),
+        "diagram.setup_steps":  bool(_cfg.DIAGRAM_SETUP_STEPS_ENABLED),
+        "diagram.technique":    bool(_cfg.DIAGRAM_TECHNIQUE_ENABLED),
+    }
+
     for rule_name, pattern, intent, output_type in _RULES:
         # Sentinel dispatch for rules that can't be expressed as a single regex.
         if pattern == "__setup_for_material__":
             matched = _matches_setup_for_material(q)
         else:
             matched = pattern.search(q) is not None
+        # Flag-gated skills: skip entirely when disabled so the next
+        # rule in _RULES owns the query.
+        if matched and not _skill_gates.get(rule_name, True):
+            continue
         if matched:
             return OutputDecision(
                 intent=intent,
@@ -523,3 +727,744 @@ def classify(question: str) -> OutputDecision:
         confidence=0.40,
         source="fallback",
     )
+
+
+# ── Phase Z-4 — ConnectionSpec builder ─────────────────────────────────────
+# Deterministic: given a detected process + polarity, the component
+# set and the wiring edges are fixed.  The spec then carries the
+# per-field confidence from the extractor layers so the responder's
+# render ladder can gate on it.
+#
+# Why a table, not LLM planning?  ``polarity_matrix.json`` is the
+# source of truth; given (process, polarity) the topology never
+# changes, so free-form Claude planning just invites drift.
+
+# Fixed per-process component roster.  Additions / changes here are
+# spec-version bumps; the golden tests pin the set.
+_CONNECTION_COMPONENTS_BY_PROCESS: dict[str, list[tuple[str, str]]] = {
+    # (id, kind)  — label is filled from the vocabulary canonical.
+    "MIG":        [("m", "machine"), ("f", "wire_feeder"), ("t", "torch"),
+                   ("w", "workpiece"), ("g", "gas_bottle"), ("r", "regulator"),
+                   ("h", "gas_line")],
+    "TIG":        [("m", "machine"), ("t", "torch"), ("w", "workpiece"),
+                   ("g", "gas_bottle"), ("r", "regulator"), ("h", "gas_line"),
+                   ("fr", "filler_rod")],
+    "Stick":      [("m", "machine"), ("t", "torch"),
+                   ("w", "workpiece"), ("e", "electrode")],
+    "Flux-core":  [("m", "machine"), ("f", "wire_feeder"), ("t", "torch"),
+                   ("w", "workpiece")],
+}
+
+_COMPONENT_LABELS: dict[str, str] = {
+    "machine":      "Welder",
+    "wire_feeder":  "Wire feeder",
+    "torch":        "Torch",
+    "workpiece":    "Workpiece",
+    "gas_bottle":   "Gas bottle",
+    "regulator":    "Regulator",
+    "gas_line":     "Gas line",
+    "electrode":    "Electrode",
+    "filler_rod":   "Filler rod",
+    "ground_clamp": "Ground clamp",
+    "cable":        "Cable",
+}
+
+
+# Phase Z-6 — spec-backed skill registry + dispatcher.  The responder
+# calls ``build_diagram_spec(plan, evidence)`` so it never has to know
+# which builder handles which skill; adding a new kind is a single-row
+# change here.
+_SPEC_BACKED_SKILLS: set[str] = {
+    "diagram_connection.md",
+    "diagram_setup.md",       # Z-9
+    "diagram_technique.md",   # Z-10
+}
+
+
+def is_spec_backed_skill(skill_filename: str) -> bool:
+    return skill_filename in _SPEC_BACKED_SKILLS
+
+
+def build_diagram_spec(plan, evidence):
+    """Dispatch on ``plan.skill`` to the matching spec builder.
+    Returns ``None`` when the skill isn't spec-backed, when the
+    builder can't assemble a spec from the current evidence, or
+    when the plan has no question text to extract from."""
+    skill = getattr(plan, "skill", None)
+    question = getattr(plan, "raw_question", None) or ""
+    if not skill or not question or skill not in _SPEC_BACKED_SKILLS:
+        return None
+    if skill == "diagram_connection.md":
+        return build_connection_spec(question, evidence)
+    if skill == "diagram_setup.md":
+        return build_setup_spec(question, evidence)
+    if skill == "diagram_technique.md":
+        return build_technique_spec(question, evidence)
+    return None
+
+
+def build_connection_spec(question: str, evidence):
+    """Assemble a :class:`ConnectionSpec` from the turn's question +
+    retrieved evidence.  Returns ``None`` when the required signals
+    (process + polarity) aren't present — the responder then falls
+    through to the generic diagram skill (contract.fallback_skill).
+
+    Strictly pure: no network / DB / file I/O.  Confidence is the
+    weakest-link min over the required keys so a weak polarity
+    read tanks the whole spec — forcing the fallback path when the
+    data layer hasn't given us a solid answer.
+    """
+    from app.agents._extractors import connection as _conn_ext  # noqa: PLC0415
+    from app.agents._extractors import overall_confidence as _overall  # noqa: PLC0415
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ComponentNode, Connection, ConnectionSpec, ExtractedFieldRecord,
+        GroundingRef, Socket,
+    )
+
+    signals = _conn_ext.extract_connection_signals(question, evidence)
+
+    process = signals.get("process")
+    polarity = signals.get("polarity")
+
+    # Polarity is the harder-to-replace signal — it comes from
+    # ``lookup_polarity`` which is authoritative.  Process can fall
+    # back to the polarity hit's payload when the text extractor
+    # didn't anchor.  So we require polarity strictly; process
+    # optional if polarity carries a ``process`` field.
+    if polarity is None:
+        return None
+    if process is None:
+        # Recover process from the polarity data hit's payload — the
+        # lookup_polarity tool returns the canonical process as part
+        # of its row.
+        for h in getattr(evidence, "data_hits", None) or []:
+            if getattr(h, "tool", None) == "lookup_polarity":
+                payload = getattr(h, "payload", None) or {}
+                p = payload.get("process")
+                if p:
+                    # Synthesize a "process" combined-field whose
+                    # confidence matches the polarity hit (both
+                    # come from the same tool row).
+                    from app.agents._extractors import CombinedField  # noqa: PLC0415
+                    process = CombinedField(
+                        key="process", value=str(p),
+                        confidence=float(polarity.confidence),
+                        layers=["pattern"],
+                        grounding_ref=polarity.grounding_ref,
+                        agreed_on=False,
+                    )
+                    break
+        if process is None:
+            return None
+
+    process_val = process.value
+    polarity_val = polarity.value
+
+    # Build component list from the process roster.
+    roster = _CONNECTION_COMPONENTS_BY_PROCESS.get(process_val)
+    if not roster:
+        return None
+
+    # Every component needs a grounding ref.  Prefer process.ref; fall
+    # back to polarity.ref (the tool-anchored ref from lookup_polarity)
+    # when process only has keyword-layer extraction.
+    comp_ref = process.grounding_ref or polarity.grounding_ref
+    if comp_ref is None:
+        return None
+
+    components = [
+        ComponentNode(
+            id=cid,
+            label=_COMPONENT_LABELS[kind],
+            kind=kind,
+            label_conf=float(process.confidence),
+            label_ref=comp_ref,
+        )
+        for cid, kind in roster
+    ]
+
+    # Pull the polarity data_hit payload (if present) to populate
+    # sockets with the exact manual terminology.
+    sockets: list[Socket] = []
+    polarity_hit_payload: dict = {}
+    for h in getattr(evidence, "data_hits", None) or []:
+        if getattr(h, "tool", None) == "lookup_polarity":
+            polarity_hit_payload = getattr(h, "payload", None) or {}
+            break
+
+    socket_ref = polarity.grounding_ref or comp_ref
+    electrode_socket_label = str(
+        polarity_hit_payload.get("electrode_socket") or "electrode"
+    )
+    ground_socket_label = str(
+        polarity_hit_payload.get("ground_clamp_socket") or "ground"
+    )
+    sockets.append(Socket(
+        component_id="m",
+        role="electrode_socket",
+        label=electrode_socket_label,
+        ref=socket_ref,
+    ))
+    sockets.append(Socket(
+        component_id="m",
+        role="ground_socket",
+        label=ground_socket_label,
+        ref=socket_ref,
+    ))
+
+    # Build connections.  Always:
+    #   * electrode socket → torch  (polarity-bearing edge)
+    #   * ground socket    → workpiece
+    # Gas processes add a gas train: bottle → regulator → machine.
+    connections: list[Connection] = [
+        Connection(
+            from_id="m", to_id="t",
+            # Space-separated, not parenthesised — Mermaid treats
+            # ``(text)`` inside edge labels as a round-node
+            # declaration, which trips the W-12 parser.  Plain space
+            # renders identically and stays syntactically safe.
+            label=f"electrode {polarity_val}",
+            polarity=polarity_val,
+            polarity_source="lookup_polarity",
+            ref=polarity.grounding_ref or comp_ref,
+        ),
+        Connection(
+            from_id="m", to_id="w",
+            label="ground clamp",
+            ref=polarity.grounding_ref or comp_ref,
+        ),
+    ]
+    if process_val in ("MIG", "TIG"):
+        # Gas train — only for processes that use shielding gas from
+        # a bottle.  Stick and Flux-core skip this.
+        connections.append(Connection(
+            from_id="g", to_id="r", label="CGA outlet",
+            ref=comp_ref,
+        ))
+        connections.append(Connection(
+            from_id="r", to_id="m", label="gas inlet",
+            ref=comp_ref,
+        ))
+
+    # MIG / Flux-core also route electrode via the wire feeder.
+    if process_val in ("MIG", "Flux-core"):
+        connections.append(Connection(
+            from_id="f", to_id="t", label="wire feed",
+            ref=comp_ref,
+        ))
+
+    # Consumable hint rides on the electrode connection's cable_type
+    # slot when present (nice-to-have label; not required).
+    consumable = signals.get("consumable")
+    if consumable is not None:
+        # Patch the first (electrode) connection's cable_type.
+        connections[0] = connections[0].model_copy(update={
+            "cable_type": str(consumable.value),
+        })
+
+    # Confidence: weakest link over required signals (process,
+    # polarity).  The combiner already folded agreement bonuses.
+    required_keys = ["process", "polarity"]
+    combined_for_overall = {
+        k: signals[k] for k in required_keys if k in signals
+    }
+    confidence = _overall(combined_for_overall, required_keys=required_keys)
+
+    # Audit trail — ops can diff why this spec came out.
+    trail = [
+        ExtractedFieldRecord(
+            key=cf.key, value=cf.value, layer=cf.layers[0],
+            confidence=cf.confidence, grounding_ref=cf.grounding_ref,
+        )
+        for cf in signals.values() if cf.layers
+    ]
+
+    # Union of per-field refs — ops can see every ref at a glance.
+    refs: list[GroundingRef] = [cf.grounding_ref for cf in signals.values()
+                                 if cf.grounding_ref is not None]
+
+    return ConnectionSpec(
+        title=f"{process_val} {polarity_val} connection",
+        confidence=confidence,
+        extraction_trail=trail,
+        grounding_refs=refs,
+        components=components,
+        sockets=sockets,
+        connections=connections,
+    )
+
+
+# ── Phase Z-9 — SetupSpec builder ──────────────────────────────────────────
+# Narrative source: scan retrieved chunks for enumerated / ordinal
+# step markers; emit a linear DAG (step N depends on step N-1) with
+# per-step grounding refs pointing at the chunk the marker came
+# from.  Every step's ``depends_on`` links to its predecessor so the
+# verifier's Z-7 step-order check can fire on any rendered
+# inversion.
+
+def build_setup_spec(question: str, evidence):
+    """Assemble a :class:`SetupSpec` from retrieved chunks.  Returns
+    ``None`` when fewer than 3 step candidates are extractable —
+    Pydantic would reject the spec anyway, and the responder falls
+    through to ``setup.flowchart`` in that case.
+
+    Pure: question text is currently unused (reserved for future
+    per-process filtering).  Confidence is pattern-layer alone —
+    enumerated markers are precise extraction, no fuzzy layer."""
+    from app.agents._extractors import overall_confidence as _overall  # noqa: PLC0415
+    from app.agents._extractors import setup as _setup_ext  # noqa: PLC0415
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ExtractedFieldRecord, GroundingRef, SetupSpec, SetupStep,
+    )
+
+    signals = _setup_ext.extract_setup_signals(question, evidence)
+    if signals is None:
+        return None
+
+    step_tuples = signals.value or []
+    # Schema requires ≥ 3 steps with contiguous numbering.  The
+    # extractor already caps + renumbers; drop specs below the floor.
+    if len(step_tuples) < 3:
+        return None
+
+    steps: list[SetupStep] = []
+    for step_no, label, ref in step_tuples:
+        depends_on = [step_no - 1] if step_no > 1 else []
+        steps.append(SetupStep(
+            step_no=step_no,
+            label=label,
+            depends_on=depends_on,
+            dependency_kind="linear",
+            ref=ref,
+        ))
+
+    # Audit trail: one record per step so ops can see where each
+    # label came from.
+    trail = [
+        ExtractedFieldRecord(
+            key=f"step:{s.step_no}",
+            value=s.label,
+            layer="pattern",
+            confidence=signals.confidence,
+            grounding_ref=s.ref,
+        )
+        for s in steps
+    ]
+
+    refs: list[GroundingRef] = [s.ref for s in steps]
+
+    # Overall confidence: pattern-layer only — we used combine on a
+    # single-field output so ``overall_confidence`` over ``["steps"]``
+    # returns the same value as ``signals.confidence``.
+    confidence = _overall({signals.key: signals}, required_keys=["steps"])
+
+    return SetupSpec(
+        title=(
+            (question.strip()[:60] or "Setup steps")
+            if question else "Setup steps"
+        ),
+        confidence=confidence,
+        extraction_trail=trail,
+        grounding_refs=refs,
+        steps=steps,
+    )
+
+
+# ── Phase Z-10 — TechniqueSpec builder ─────────────────────────────────────
+# Three parallel extraction paths (numeric / direction / motion);
+# the spec requires at least ONE to fire (the schema enforces).
+# Confidence is the MAX over paths that fired — alternative signals,
+# not required-together, so weakest-link doesn't apply.
+
+# Fixed anchor hints used for SVG layout.  Claude finalises exact
+# positions within the viewBox; these are just "where does the
+# torch live on the page" defaults.
+_TECHNIQUE_DEFAULT_ANCHORS = [
+    ("torch",     60.0, 40.0),
+    ("workpiece", 60.0, 140.0),
+]
+
+
+def build_technique_spec(question: str, evidence):
+    """Assemble a :class:`TechniqueSpec` from retrieved chunks +
+    question text.  Any one of the three paths (numerics /
+    direction / motion) firing produces a valid spec; ``None`` is
+    returned only when all three paths are empty or produce
+    unanchored output (which would fail grounding validation
+    anyway)."""
+    from app.agents._extractors import technique as _tech_ext  # noqa: PLC0415
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        Anchor, DirectionHint, ExtractedFieldRecord,
+        GroundingRef, MotionHint, Numeric, TechniqueSpec,
+    )
+
+    signals = _tech_ext.extract_technique_signals(question, evidence)
+    numerics_data = signals.get("numerics") or []
+    direction_cf  = signals.get("direction")
+    motion_cf     = signals.get("motion")
+
+    # Any-of gate — at least one path must have produced an anchored
+    # (ref-present) signal.  Unanchored signals fail the grounding
+    # layer; if every signal is unanchored we'd be returning a spec
+    # the validator will reject.  Rather than pass through and let
+    # validate_spec kill it, fail fast.
+    any_anchored = (
+        any(n.get("ref") is not None for n in numerics_data)
+        or (direction_cf is not None and direction_cf.grounding_ref is not None)
+        or (motion_cf is not None and motion_cf.grounding_ref is not None)
+    )
+    if not any_anchored:
+        return None
+
+    # Build Numeric entries (only anchored ones — unanchored numerics
+    # get dropped so the spec stays grounded).
+    numerics: list[Numeric] = []
+    for rec in numerics_data:
+        if rec.get("ref") is None:
+            continue
+        numerics.append(Numeric(
+            quantity=rec["quantity"],
+            value=rec["value"],
+            unit=rec["unit"],
+            ref=rec["ref"],
+        ))
+
+    direction: DirectionHint | None = None
+    if direction_cf is not None and direction_cf.grounding_ref is not None:
+        direction = DirectionHint(
+            kind=direction_cf.value,
+            ref=direction_cf.grounding_ref,
+        )
+
+    motion: MotionHint | None = None
+    if motion_cf is not None and motion_cf.grounding_ref is not None:
+        motion = MotionHint(
+            kind=motion_cf.value,
+            ref=motion_cf.grounding_ref,
+        )
+
+    # If we dropped every unanchored signal and ended up empty,
+    # bail out.  Schema's any-of rule rejects this state too, but we
+    # want a clean None rather than a ValidationError.
+    if not numerics and direction is None and motion is None:
+        return None
+
+    # Max-confidence over the fired paths.  Alternative signals, not
+    # required-together, so weakest-link (min) doesn't apply.
+    path_confidences: list[float] = []
+    if numerics:
+        path_confidences.append(max(
+            float(rec["confidence"]) for rec in numerics_data
+            if rec.get("ref") is not None
+        ))
+    if direction is not None:
+        path_confidences.append(float(direction_cf.confidence))
+    if motion is not None:
+        path_confidences.append(float(motion_cf.confidence))
+    confidence = max(path_confidences) if path_confidences else 0.0
+
+    anchors = [Anchor(role=r, x=x, y=y) for r, x, y in _TECHNIQUE_DEFAULT_ANCHORS]
+
+    # Audit trail.
+    trail: list[ExtractedFieldRecord] = []
+    for rec in numerics_data:
+        if rec.get("ref") is None:
+            continue
+        trail.append(ExtractedFieldRecord(
+            key=f"numeric:{rec['quantity']}",
+            value=f"{rec['value']} {rec['unit']}",
+            layer="pattern",
+            confidence=rec["confidence"],
+            grounding_ref=rec["ref"],
+        ))
+    if direction is not None:
+        trail.append(ExtractedFieldRecord(
+            key="direction", value=direction.kind,
+            layer=direction_cf.layers[0] if direction_cf.layers else "keyword",
+            confidence=direction_cf.confidence,
+            grounding_ref=direction.ref,
+        ))
+    if motion is not None:
+        trail.append(ExtractedFieldRecord(
+            key="motion", value=motion.kind,
+            layer=motion_cf.layers[0] if motion_cf.layers else "keyword",
+            confidence=motion_cf.confidence,
+            grounding_ref=motion.ref,
+        ))
+
+    refs: list[GroundingRef] = [r for r in (
+        *[n.ref for n in numerics],
+        direction.ref if direction else None,
+        motion.ref if motion else None,
+    ) if r is not None]
+
+    # Build a short, descriptive title — prefer numeric, then
+    # direction, then motion.
+    if numerics:
+        first = numerics[0]
+        title = f"{first.value} {first.unit} {first.quantity.replace('_', ' ')}"
+    elif direction is not None:
+        title = f"{direction.kind.title()} technique"
+    elif motion is not None:
+        title = f"{motion.kind.title()} motion"
+    else:
+        title = "Welding technique"
+
+    return TechniqueSpec(
+        title=title,
+        confidence=confidence,
+        extraction_trail=trail,
+        grounding_refs=refs,
+        anchors=anchors,
+        numerics=numerics,
+        direction=direction,
+        motion=motion,
+    )
+
+
+# ── Phase Z-2 — DiagramSpec validator ──────────────────────────────────────
+# Completeness + consistency + grounding gate.  Runs BEFORE any Claude
+# render.  Returns a ``SpecValidationResult`` — never raises — so the
+# responder can choose between render / degraded / fallback on a single
+# branch.  Reason codes are stable strings; the eval runner asserts on
+# them and the trace logs them verbatim.
+
+# Numeric sanity ranges for TechniqueSpec consistency.  Sourced from
+# common welding practice + the welding_settings.json envelope; these
+# are "obvious typo" rails, not tight tolerances (the verifier's
+# grounding check is the tight tolerance).
+_TECHNIQUE_RANGES: dict[str, tuple[float, float]] = {
+    "angle":         (0.0, 90.0),     # torch / rod angle in degrees
+    "travel_speed":  (1.0, 50.0),     # ipm
+    "stickout":      (0.1, 2.0),      # inches
+    "arc_length":    (0.03, 0.5),     # inches
+}
+
+
+def validate_spec(
+    spec,
+    *,
+    retrieved_pages: set[int] | None = None,
+):
+    """Hard validation gate for a :class:`DiagramSpec` before render.
+
+    Three layers, each of which may emit zero or more failures.  Does
+    NOT short-circuit — every layer runs so ops get a complete
+    report in one pass.  Returns a :class:`SpecValidationResult`.
+
+    Parameters
+    ----------
+    spec
+        A :class:`ConnectionSpec`, :class:`SetupSpec`, or
+        :class:`TechniqueSpec`.
+    retrieved_pages
+        Set of page numbers present in the current turn's
+        ``Evidence.chunks``.  Used by the grounding layer to confirm
+        that a spec field's ``GroundingRef.page`` points at a page
+        retrieval actually loaded — catches specs that cite a page
+        the retrieval agent didn't scope.  Pass ``None`` to skip the
+        page-presence subcheck (pure unit-test mode).
+    """
+    # Imports deferred to keep the module importable even when the
+    # Pydantic schema module isn't available (e.g. partial test runs).
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ConnectionSpec, SetupSpec, SpecValidationFailure,
+        SpecValidationResult, TechniqueSpec,
+    )
+
+    failures: list[SpecValidationFailure] = []
+
+    if isinstance(spec, ConnectionSpec):
+        _check_connection_completeness(spec, failures, SpecValidationFailure)
+        _check_connection_consistency(spec, failures, SpecValidationFailure)
+    elif isinstance(spec, SetupSpec):
+        # Step-count / contiguous / forward-ref checks live on the
+        # Pydantic schema itself — no cross-field rules to add today.
+        pass
+    elif isinstance(spec, TechniqueSpec):
+        _check_technique_completeness(spec, failures, SpecValidationFailure)
+        _check_technique_consistency(spec, failures, SpecValidationFailure)
+    else:  # pragma: no cover — schema layer prevents this
+        failures.append(SpecValidationFailure(
+            code="completeness:unknown_kind",
+            detail=f"spec has no matching subclass: {type(spec).__name__}",
+        ))
+
+    _check_grounding(spec, retrieved_pages, failures, SpecValidationFailure)
+
+    return SpecValidationResult(
+        ok=len(failures) == 0,
+        failures=failures,
+    )
+
+
+# ── Completeness checks ────────────────────────────────────────────────────
+
+def _check_connection_completeness(spec, out, Failure) -> None:
+    """Pydantic already enforces ``≥ 1 connection``; we layer on the
+    endpoint-existence check which spans fields."""
+    component_ids = {c.id for c in spec.components}
+    for i, conn in enumerate(spec.connections):
+        if conn.from_id not in component_ids:
+            out.append(Failure(
+                code="completeness:dangling_reference",
+                field=f"connections[{i}].from_id",
+                detail=f"connection references missing component {conn.from_id!r}",
+            ))
+        if conn.to_id not in component_ids:
+            out.append(Failure(
+                code="completeness:dangling_reference",
+                field=f"connections[{i}].to_id",
+                detail=f"connection references missing component {conn.to_id!r}",
+            ))
+        if not conn.label.strip():
+            out.append(Failure(
+                code="completeness:missing_endpoint",
+                field=f"connections[{i}].label",
+                detail="connection label is empty",
+            ))
+    for i, sock in enumerate(spec.sockets):
+        if sock.component_id not in component_ids:
+            out.append(Failure(
+                code="completeness:dangling_reference",
+                field=f"sockets[{i}].component_id",
+                detail=f"socket references missing component {sock.component_id!r}",
+            ))
+
+
+def _check_technique_completeness(spec, out, Failure) -> None:
+    """Schema enforces the any-of rule; this layer would catch an
+    all-empty spec bypassing the model validator in principle.
+    Defensive — never expected to fire for Pydantic-constructed
+    specs."""
+    if (
+        not spec.numerics
+        and spec.direction is None
+        and spec.motion is None
+    ):
+        out.append(Failure(
+            code="completeness:no_technique_signal",
+            detail="technique spec has no numerics / direction / motion",
+        ))
+
+
+# ── Consistency checks ─────────────────────────────────────────────────────
+
+def _check_connection_consistency(spec, out, Failure) -> None:
+    """Cross-field rules that the single-field Pydantic validators
+    can't express."""
+    for i, conn in enumerate(spec.connections):
+        if conn.from_id == conn.to_id:
+            out.append(Failure(
+                code="consistency:self_loop",
+                field=f"connections[{i}]",
+                detail=f"component {conn.from_id!r} connects to itself",
+            ))
+        # When polarity is declared, we require a source — the
+        # semantic verifier (Z-7) cross-checks against that source.
+        if conn.polarity is not None and not conn.polarity_source:
+            out.append(Failure(
+                code="consistency:polarity_mismatch",
+                field=f"connections[{i}].polarity_source",
+                detail=(
+                    f"polarity {conn.polarity!r} declared without a "
+                    f"polarity_source — cannot cross-check"
+                ),
+            ))
+
+
+def _check_technique_consistency(spec, out, Failure) -> None:
+    for i, num in enumerate(spec.numerics):
+        rng = _TECHNIQUE_RANGES.get(num.quantity)
+        if rng is None:
+            continue
+        lo, hi = rng
+        if not (lo <= num.value <= hi):
+            out.append(Failure(
+                code="consistency:out_of_range",
+                field=f"numerics[{i}].value",
+                detail=(
+                    f"{num.quantity}={num.value} {num.unit} outside "
+                    f"expected range [{lo}, {hi}]"
+                ),
+            ))
+
+
+# ── Grounding checks ───────────────────────────────────────────────────────
+
+def _check_grounding(spec, retrieved_pages, out, Failure) -> None:
+    """Every node / connection / numeric must have an anchored ref.
+
+    Pydantic already requires ``ref`` be non-null where declared; this
+    layer adds:
+      * ``is_anchored`` — at least one of (chunk_id, tool) populated;
+      * optional page-presence check against retrieval's pages.
+    """
+    for field_path, ref in _iter_refs(spec):
+        if ref is None:
+            out.append(Failure(
+                code="grounding:missing_ref",
+                field=field_path,
+                detail="field has no GroundingRef",
+            ))
+            continue
+        if not ref.is_anchored:
+            out.append(Failure(
+                code="grounding:missing_ref",
+                field=field_path,
+                detail=(
+                    "GroundingRef is synthetic (no chunk_id or tool) — "
+                    "cannot prove the value came from retrieval"
+                ),
+            ))
+            continue
+        # Tool-anchored refs (``ref.tool`` set, e.g.
+        # ``lookup_polarity``) carry their own authoritative anchor —
+        # the data layer's row IS the proof.  A tool hit's
+        # ``source_pages`` may cite pages that retrieval didn't
+        # independently pull, which is fine: the answer is grounded
+        # in the data file, not in prose.  Skip the page-presence
+        # check when the ref is tool-anchored so we don't reject
+        # perfectly valid specs for this (very common) case.
+        if (
+            retrieved_pages is not None
+            and ref.page is not None
+            and ref.tool is None
+        ):
+            if ref.page not in retrieved_pages:
+                out.append(Failure(
+                    code="grounding:page_not_retrieved",
+                    field=field_path,
+                    detail=(
+                        f"ref.page={ref.page} is not among the retrieved "
+                        f"pages {sorted(retrieved_pages)}"
+                    ),
+                ))
+
+
+def _iter_refs(spec):
+    """Yield ``(field_path, GroundingRef | None)`` for every
+    per-field ref on the spec.  Order matches schema declaration so
+    reports are deterministic between runs.
+    """
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ConnectionSpec, SetupSpec, TechniqueSpec,
+    )
+
+    if isinstance(spec, ConnectionSpec):
+        for i, c in enumerate(spec.components):
+            yield f"components[{i}].label_ref", c.label_ref
+        for i, s in enumerate(spec.sockets):
+            yield f"sockets[{i}].ref", s.ref
+        for i, conn in enumerate(spec.connections):
+            yield f"connections[{i}].ref", conn.ref
+    elif isinstance(spec, SetupSpec):
+        for i, step in enumerate(spec.steps):
+            yield f"steps[{i}].ref", step.ref
+    elif isinstance(spec, TechniqueSpec):
+        for i, num in enumerate(spec.numerics):
+            yield f"numerics[{i}].ref", num.ref
+        if spec.direction is not None:
+            yield "direction.ref", spec.direction.ref
+        if spec.motion is not None:
+            yield "motion.ref", spec.motion.ref

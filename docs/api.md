@@ -40,16 +40,15 @@
 Prox is a multimodal RAG system for the Vulcan OmniPro 220 welder owner's manual. Users upload a PDF, the system runs a 5-phase ingestion pipeline (parse → structure → reconstruct → chunk → embed), and then queries flow through an agent orchestrator that plans, retrieves, drafts, verifies, and streams a citation-grounded answer — optionally with a typed interactive artifact (diagram, calculator, configurator, card).
 
 ```
-┌────────────┐   :3000              ┌──────────────┐   :8001        ┌──────────────┐
-│  Next.js   │ ───────────────────▶ │  Gateway     │ ─────────────▶ │     App      │
-│  (browser) │   /api/**            │  (BFF)       │  internal      │   (FastAPI)  │
-└────────────┘                      │  :8000       │  token         │              │
-                                    └──────────────┘                 └──────┬───────┘
-                                                                            │
-                                                             ┌──────────────┼──────────────┐
-                                                             ▼              ▼              ▼
-                                                        Postgres:5432  Redis:6379    Weaviate:8080
-                                                                                     + Anthropic API
+┌────────────┐   :3000                ┌──────────────┐
+│  Next.js   │ ─────────────────────▶ │     App      │
+│  (browser) │    /api/**  :8000      │   (FastAPI)  │
+└────────────┘                        └──────┬───────┘
+                                             │
+                              ┌──────────────┼──────────────┐
+                              ▼              ▼              ▼
+                         Postgres:5432  Redis:6379    Weaviate:8080
+                                                      + Anthropic API
 ```
 
 Architectural detail lives in `docs/architecture.md`. Start-up instructions live in `docs/dev-run.md`.
@@ -60,10 +59,10 @@ Architectural detail lives in `docs/architecture.md`. Start-up instructions live
 
 You have 60 seconds. Four terminals → one green query.
 
-**Prereq:** `app` on `:8001`, `gateway` on `:8000`, Postgres / Redis / Weaviate up. See `docs/dev-run.md`.
+**Prereq:** `app` on `:8000`, Postgres / Redis / Weaviate up. See `docs/dev-run.md`.
 
 ```bash
-# 1. Health (gateway → app round-trip)
+# 1. Health
 curl -s http://localhost:8000/api/health | jq .status
 # → "ok"
 
@@ -98,8 +97,8 @@ curl -s "http://localhost:8000/api/sessions/$SID/queries" | jq '.queries[-1].que
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `curl: (7) Failed to connect` | Services not up | `docs/dev-run.md` boot order |
-| `{"error":{"code":"missing_api_key",…}}` | `API_KEY_SECRET` set on gateway; curl isn't sending `X-API-Key` | Add `-H "X-API-Key: <secret>"` or unset the env var |
-| `502 Bad Gateway` on SSE | Gateway couldn't parse backend stream | Check `app` log; usually a crash in the SSE producer |
+| `{"error":{"code":"missing_api_key",…}}` | `API_KEY_SECRET` set; curl isn't sending `X-API-Key` | Add `-H "X-API-Key: <secret>"` or unset the env var |
+| SSE stream aborts mid-turn | Crash in the SSE producer | Check `app` log for the stack trace |
 | `500 Internal Server Error` on a valid-looking UUID | Known quirk: Postgres rejects malformed UUIDs | Use a real UUID (run step 2 first) |
 | `/sessions/latest` returns `null` | No sessions exist yet | Create one with step 2 |
 
@@ -109,31 +108,27 @@ curl -s "http://localhost:8000/api/sessions/$SID/queries" | jq '.queries[-1].que
 
 | Environment | Base URL | Notes |
 |---|---|---|
-| Local dev | `http://localhost:8000/api` | Gateway on 8000; app is internal-only on 8001 |
+| Local dev | `http://localhost:8000/api` | Single FastAPI process |
 | Staging | — | Not yet provisioned |
 | Production | — | Not yet provisioned |
 
-**Versioning: none yet.** The gateway-refactor plan Phase 5 calls for `/api/v1/**`; until then, breaking changes are coordinated via handoff docs. If you see a breaking-change PR, the author must update this file in the same commit (see §19 for the PR-gate rule).
+**Versioning: none yet.** Until `/api/v1/**` lands, breaking changes are coordinated via handoff docs. If you see a breaking-change PR, the author must update this file in the same commit (see §19 for the PR-gate rule).
 
 ---
 
 ## 4. Authentication
 
-Two separate auth boundaries. The browser only ever sees one of them.
+One boundary — the app is the single public surface.
 
-| Boundary | Header | Env var | Set by | Checked by |
-|---|---|---|---|---|
-| Browser → Gateway | `X-API-Key: <secret>` | `NEXT_PUBLIC_API_KEY` (frontend) + `API_KEY_SECRET` (gateway) | Frontend | Gateway `APIKeyMiddleware` |
-| Gateway → App | `X-Internal-Token: <secret>` | `INTERNAL_TOKEN` (both) | Gateway (auto-injected) | App `InternalTokenMiddleware` |
+| Header | Env var | Set by | Checked by |
+|---|---|---|---|
+| `X-API-Key: <secret>` | `NEXT_PUBLIC_API_KEY` (frontend) + `API_KEY_SECRET` (app) | Frontend | App `APIKeyMiddleware` |
 
-**Dev mode (default):** both env vars unset → both middlewares become no-ops, all requests pass. Use this for local curl and Postman.
+**Dev mode (default):** `API_KEY_SECRET` unset → middleware is a no-op, all requests pass. Use this for local curl and Postman.
 
-**Prod mode:** set `API_KEY_SECRET` on the gateway; frontend must send the same value as `X-API-Key`. Set `INTERNAL_TOKEN` on both gateway and app with matching values; the gateway injects the header on every forwarded request.
+**Prod mode:** set `API_KEY_SECRET`; the frontend must send the same value as `X-API-Key` on every request.
 
-**Exempt paths:**
-
-- `/api/health` (gateway `APIKeyMiddleware`) — liveness probe must work without the public key
-- `/health` (app `InternalTokenMiddleware`) — internal liveness probe
+**Exempt path:** `/api/health` — liveness probe works without the key.
 
 There is **no** user-level login, no JWT, no refresh token. Prox is single-user today.
 
@@ -148,7 +143,7 @@ There is **no** user-level login, no JWT, no refresh token. Prox is single-user 
 | `Content-Type: application/json` | Most POST / PATCH | |
 | `Content-Type: multipart/form-data` | Only `POST /sessions/:id/documents` | Let your HTTP library set the boundary |
 | `X-API-Key: <secret>` | Always, in prod | From `API_KEY_SECRET` |
-| `Accept: text/event-stream` | SSE endpoints | Required so the gateway's proxy detects streaming |
+| `Accept: text/event-stream` | SSE endpoints | Required so the app serves a streaming response |
 
 ### Response format — success
 
@@ -165,7 +160,7 @@ The payload is the object. **No wrapper.** Examples:
 { "error": { "code": "not_found", "message": "Session not found" } }
 ```
 
-Guaranteed by `gateway/utils/errors.py::normalize_response_body`. The app internally raises `HTTPException(detail=…)`; the gateway rewraps before it reaches you.
+Guaranteed by `app/utils/errors.py::register_error_handlers`. The app raises `HTTPException(detail=…)` internally; the handler rewraps it into the canonical envelope before the response is sent.
 
 ### Status codes you'll see
 
@@ -182,7 +177,7 @@ Guaranteed by `gateway/utils/errors.py::normalize_response_body`. The app intern
 | 415 | Unsupported media type | Upload MIME not in allow-list |
 | 422 | Unprocessable entity | Pydantic validation failure |
 | 500 | Server error | Backend crash (see §13 for bad-UUID quirk) |
-| 502 | Bad gateway | Gateway couldn't interpret app response |
+| 503 | Service unavailable | Upstream dependency down (Postgres / Weaviate / Redis / Anthropic) |
 | 503 | Backend unavailable | App unreachable |
 | 504 | Backend timeout | App took too long |
 
@@ -339,6 +334,17 @@ this shape**; see §6.6.1 for the normalisation contract.
 - `diagram_spatial` carries **geometry** — component positions, angles, distances, expressed as inline SVG. Must include an explicit `viewBox`, ≥ 1 `<text>` label, and ≥ 2 primitives (`<line>`, `<rect>`, `<circle>`, `<path>`). Sanitizer rejects `<script>`, `<foreignObject>`, external `href`, and any `on*` attribute. Grounded at "soft-with-constraints" tier: labels grounded, numeric values verbatim when evidence provides them.
 - `diagram` (legacy) is retained for one deprecation phase so older persisted rows rehydrate cleanly; the planner stops emitting it in W-8. New turns emit `diagram_structural` or `diagram_spatial`. Frontend router treats `diagram` as a synonym for `diagram_structural`.
 
+**Phase Z — task-specific diagram fields (all optional):**
+
+Diagram artifacts (`flowchart`, `diagram`, `diagram_structural`, `diagram_spatial`) may carry two extra fields when the responder built a `DiagramSpec` from a task-specific skill (`diagram_connection.md`, `diagram_setup.md`, `diagram_technique.md`):
+
+| Field | Type | Populated when | Renders as |
+|---|---|---|---|
+| `degraded` | `boolean` | Spec confidence landed in `[0.4, 0.7)` | Amber "Low-confidence diagram" chip in the artifact header |
+| `spec_summary` | `{title: string, items: string[]}` | Any task-specific skill built a spec | Rung-2 caption fallback when the normal renderer can't parse the Mermaid/SVG source |
+
+`spec_summary.items[]` is capped at 12 entries. The frontend (`ArtifactRouter` → `MermaidArtifact` / `SvgDiagramRenderer`) surfaces `degraded` as a badge and uses `spec_summary` to populate the `CaptionFallback` component. Both fields are absent on pre-Z artifacts and on generic diagram turns, so rehydration stays bit-identical.
+
 **Table invariants (Phase U):**
 
 - Every `rows[i]` has exactly `len(columns)` cells.  Misaligned rows
@@ -430,7 +436,7 @@ Grouped into the same 7 folders as `docs/postman/prox.postman_collection.json`. 
 
 #### `GET /api/health`
 
-Gateway → app round-trip. Exempt from both auth headers.
+App health check. Exempt from the `X-API-Key` header.
 
 **Response 200:**
 
@@ -516,7 +522,7 @@ Documents attached to this session. Same shape as `Session.documents` — kept f
 
 #### `POST /api/sessions/:id/documents` (multipart)
 
-Upload a document. This is a **dedicated gateway route** (validates size + MIME + auto-invalidates caches).
+Upload a document. The route validates size + MIME before persisting.
 
 - **Body:** multipart `file=@<path>`.
 - **Response 201 / 202:** `Document` (initial `status: "uploaded"`).
@@ -583,9 +589,9 @@ Wipe every namespace for a session without deleting the session itself. Idempote
 
 ### 7.3 Documents (8 endpoints)
 
-All `/documents/:id/*` are served by the app directly via the gateway catch-all, **except** `/process-stream` which is a dedicated gateway SSE route (see §7.5).
+All `/documents/:id/*` are served by the app.
 
-The five phase triggers (`process`, `structure`, `reconstruct`, `chunk`, `embed`) are called **by the gateway's pipeline orchestrator** — not directly by the frontend. They exist as a public contract but are usually driven indirectly through `process-stream`.
+The five phase triggers (`process`, `structure`, `reconstruct`, `chunk`, `embed`) are driven by the pipeline orchestrator inside the app — not directly by the frontend. They remain part of the public contract but are usually invoked indirectly through `process-stream`.
 
 #### `GET /api/documents/:id`
 
@@ -684,13 +690,13 @@ Live progress for a single job.
   - `{"event":"error","message":"..."}` — terminal on failure
   - `: heartbeat\n\n` — every few seconds to keep the connection alive
 - **Curl:** `curl -N http://localhost:8000/api/jobs/$JID/stream`
-- **Called by:** (no live UI caller — used indirectly by `process-stream` via the gateway's own job polling).
+- **Called by:** (no live UI caller — used indirectly by `process-stream` via the pipeline orchestrator's job polling).
 
 ---
 
 ### 7.5 Pipeline (1 endpoint)
 
-#### `GET /api/sessions/:id/documents/:d/process-stream` **(SSE — dedicated gateway route)**
+#### `GET /api/sessions/:id/documents/:d/process-stream` **(SSE)**
 
 Runs all 5 phases end-to-end, streaming progress. Resumes from the document's current phase.
 
@@ -764,7 +770,7 @@ Update a report's status / triage notes.
 
 #### `GET /api/assets/**`
 
-Extracted document page images + other static assets. Served by the app's `StaticFiles` mount at `/assets`, forwarded through the gateway catch-all.
+Extracted document page images + other static assets. Served by the app's `StaticFiles` mount at `/api/assets`.
 
 - **Response 200:** binary PNG (`Content-Type: image/png`).
 - **Errors:** 404 when the path doesn't exist.
@@ -874,7 +880,7 @@ curl -N -X POST \
 
 SSE is fragile through proxies. What we rely on:
 
-- Gateway `proxy.py` detects `text/event-stream` in the `Accept` header and switches to `aiter_raw()` streaming instead of buffering.
+- The app returns `StreamingResponse` on SSE endpoints directly — no extra proxy hop. Responses set `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
 - Response headers include `Cache-Control: no-cache` + `X-Accel-Buffering: no`.
 
 If you add another hop (nginx, load balancer), you **must** disable response buffering at that layer. Symptoms of buffering: frames arrive in bursts of seconds, or not at all until the stream ends.
@@ -1121,8 +1127,8 @@ There are no `page`/`offset` parameters, no `Link` headers, no `meta` envelope. 
 
 | Field | Rule | Enforced by |
 |---|---|---|
-| Upload file size | ≤ 50 MB | Gateway `pipeline.py::upload_document` + frontend `InputBar.MAX_UPLOAD_BYTES` |
-| Upload MIME | `application/pdf`, `text/plain`, `text/markdown`, `text/x-markdown`, `application/octet-stream` | Gateway + frontend `ACCEPTED_MIME_TYPES` |
+| Upload file size | ≤ 50 MB | App `sessions.py::upload_session_document` + frontend `InputBar.MAX_UPLOAD_BYTES` |
+| Upload MIME | `application/pdf`, `text/plain`, `text/markdown` | App + frontend `ACCEPTED_MIME_TYPES` |
 | `question` (query) | non-empty after `.strip()` | `app/routers/sessions.py::orchestrator_stream_query` |
 | `document_ids` (query) | non-empty list | Same |
 | `session_id` / `document_id` / `job_id` | UUID v4 string | Postgres (hard — invalid formats leak as 500) |
@@ -1136,7 +1142,7 @@ Pre-validate in the frontend where it's cheap; the backend enforces the same rul
 
 ## 13. Error cases
 
-Every 4xx/5xx passes through `gateway/utils/errors.py::normalize_response_body` and arrives as `{"error": {"code": "...", "message": "..."}}`.
+Every 4xx/5xx passes through `app/utils/errors.py::register_error_handlers` and arrives as `{"error": {"code": "...", "message": "..."}}`.
 
 | `error.code` | HTTP | Trigger |
 |---|---|---|
@@ -1152,7 +1158,7 @@ Every 4xx/5xx passes through `gateway/utils/errors.py::normalize_response_body` 
 | `backend_error` | any ≥500 | Forwarded from app after normalisation |
 | `backend_unavailable` | 503 | App unreachable (connection refused) |
 | `backend_timeout` | 504 | App took too long to respond |
-| `bad_gateway` | 502 | Gateway couldn't interpret app response (common with malformed SSE upstream) |
+| `service_unavailable` | 503 | Upstream dependency (Postgres / Weaviate / Redis / Anthropic) down |
 
 ### Known gaps (document honestly, fix later)
 
@@ -1164,19 +1170,19 @@ Every 4xx/5xx passes through `gateway/utils/errors.py::normalize_response_body` 
 
 ## 14. Rate limiting
 
-**None today.** The gateway-refactor plan Phase 3 called out rate-limit as an optional slot that belongs here when added. Frontend should not assume a limit; backend does not advertise one.
+**None today.** Rate-limiting is an open slot. Frontend should not assume a limit; backend does not advertise one.
 
 ---
 
 ## 15. Environments
 
-| Env | Gateway | App | Notes |
-|---|---|---|---|
-| Local dev | `http://localhost:8000/api` | `http://localhost:8001` (internal) | `docs/dev-run.md` |
-| Staging | — | — | Not provisioned |
-| Production | — | — | Not provisioned |
+| Env | App | Notes |
+|---|---|---|
+| Local dev | `http://localhost:8000/api` | `docs/dev-run.md` |
+| Staging | — | Not provisioned |
+| Production | — | Not provisioned |
 
-There is no hosted deployment today. `docker-compose.yml` runs the infra services (Postgres / Redis / Weaviate) but not `app` or `gateway` — those run via `uv run uvicorn …` in separate shells. Phase 6 of the gateway-refactor plan covers adding Dockerfiles + compose entries.
+There is no hosted deployment today. `docker-compose.yml` runs the infra services (Postgres / Redis / Weaviate) but not `app` — that runs via `uv run uvicorn …` in a separate shell.
 
 ---
 
@@ -1212,7 +1218,7 @@ Reverse index: "which file in `web/` talks to this endpoint?" Update this table 
 | `GET /sessions/:id/queries` | — | `hooks/use-session-queries.ts` | `useConversationStore.hydrateFromHistory` | `ConversationThread.tsx` replay |
 | `POST /sessions/:id/query_stream` | — | `hooks/use-agent-stream.ts` | `useConversationStore.applyEventV2` | `AnswerBlock.tsx`, `ThinkingChips.tsx`, `ThinkingTrail.tsx`, `ArtifactRouter.tsx` |
 | `GET /sessions/:id/documents/:d/process-stream` | — | `hooks/use-pipeline-stream.ts` | `useDocumentStore.updateDocumentStatus` | `DocumentChips.tsx` progress |
-| `POST /documents/:id/process` … `/embed` | — | (gateway-triggered only) | — | — |
+| `POST /documents/:id/process` … `/embed` | — | (pipeline-triggered only) | — | — |
 | `GET /documents/:id` | — | inline in pipeline flow | `useDocumentStore` | `DocumentChips.tsx` |
 | `GET /documents/:id/pages` | `lib/page-images.ts` | — | — | `PageViewer.tsx`, `SourceCard.tsx` |
 | `POST /documents/:id/reset` | inline `fetch` | — | `useDocumentStore` | `DocumentChips.tsx` retry |
@@ -1223,7 +1229,7 @@ Reverse index: "which file in `web/` talks to this endpoint?" Update this table 
 
 **Rows with `—`** in "hook" but a populated "wrapper" column are called imperatively from components (not via SWR).
 
-**Gateway-triggered-only rows** have no frontend caller by design — the frontend hits `process-stream` once, and the gateway orchestrator hits the five `/documents/:id/<phase>` endpoints in sequence.
+**Pipeline-triggered-only rows** have no frontend caller by design — the frontend hits `process-stream` once, and the pipeline orchestrator inside the app hits the five `/documents/:id/<phase>` endpoints in sequence.
 
 ---
 
@@ -1272,4 +1278,4 @@ When a PR adds, changes, or removes an endpoint, the author must update **§7** 
 
 ---
 
-*End of API reference. Last updated alongside the gateway-refactor + backend-cleanup series (2026-04-17). When this page drifts, the Postman collection is the running proof of the current contract — compare against `docs/postman/prox.postman_collection.json`.*
+*End of API reference. Last updated alongside the gateway → single-app merge (2026-04-21). When this page drifts, the Postman collection is the running proof of the current contract — compare against `docs/postman/prox.postman_collection.json`.*

@@ -1,0 +1,70 @@
+{
+  "_description": "Phase Z-14 — setup-skill golden cases (8 total).",
+  "_authored": "2026-04-20",
+  "cases": [
+    {
+      "id": "setup-01-linear-3-step",
+      "question": "Step-by-step setup",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Step 1 Plug welder in. Step 2 Attach ground clamp. Step 3 Select polarity."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count": 3, "has_labels": ["Plug welder", "ground clamp", "polarity"], "validates": true}
+    },
+    {
+      "id": "setup-02-linear-6-step",
+      "question": "In order to set up the welder",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Step 1 Unbox welder. Step 2 Plug into outlet. Step 3 Attach ground. Step 4 Select polarity. Step 5 Set voltage. Step 6 Connect torch."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count": 6, "validates": true}
+    },
+    {
+      "id": "setup-03-numbered-period",
+      "question": "Ordered setup for first-time TIG",
+      "evidence": {
+        "chunks": [{"page": 11, "section": "Setup", "text": "Getting started:\n1. Plug in welder.\n2. Attach ground clamp.\n3. Select polarity.\n4. Set voltage."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count": 4, "validates": true}
+    },
+    {
+      "id": "setup-04-ordinal-leaders",
+      "question": "Sequence of setup for MIG",
+      "evidence": {
+        "chunks": [{"page": 12, "section": "Setup", "text": "First, plug the welder into a grounded outlet. Next, attach the ground clamp to the workpiece. Finally, select DCEP polarity on the front panel."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count_min": 3, "validates": true}
+    },
+    {
+      "id": "setup-05-label-truncation",
+      "question": "Step-by-step setup",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Step 1 Do this very long and extremely wordy instruction that goes on for ever and ever. Step 2 Do another long thing with many many many many many words too. Step 3 Finish up the job."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count": 3, "max_label_words": 8, "validates": true}
+    },
+    {
+      "id": "setup-06-cap-at-eight",
+      "question": "Step-by-step setup",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Step 1 Unbox welder from crate. Step 2 Plug into outlet. Step 3 Attach ground clamp. Step 4 Select polarity. Step 5 Set voltage. Step 6 Connect torch. Step 7 Load filler wire. Step 8 Open gas bottle. Step 9 Set flow rate. Step 10 Test arc. Step 11 Begin welding."}]
+      },
+      "expect": {"kind": "confirm_spec", "step_count": 8, "validates": true}
+    },
+    {
+      "id": "setup-07-too-few-steps-no-spec",
+      "question": "Step-by-step setup",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Step 1 Plug in. Step 2 Attach."}]
+      },
+      "expect": {"kind": "none"}
+    },
+    {
+      "id": "setup-08-no-markers-no-spec",
+      "question": "Step-by-step setup",
+      "evidence": {
+        "chunks": [{"page": 10, "section": "Setup", "text": "Generic welding commentary with no enumeration."}]
+      },
+      "expect": {"kind": "none"}
+    }
+  ]
+}

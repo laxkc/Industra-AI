@@ -293,8 +293,21 @@ class Response:
     confidence_band: str = "medium"                  # "high" | "medium" | "low"
     unresolved: list[str] = field(default_factory=list)
     skill_used: str = ""
+    # Phase Z-1 — when a task-specific diagram skill built a
+    # validated spec, it rides on the Response for the verifier +
+    # trace to consume.  None for every non-diagram turn, which is
+    # the vast majority of traffic.
+    diagram_spec: Any | None = None
+    # Phase Z-1 — True when the spec's confidence landed in the
+    # [0.4, 0.7) degraded band; the frontend surfaces this as a
+    # "Low-confidence diagram" badge.
+    degraded: bool = False
 
     def to_dict(self) -> dict:
+        spec_payload = None
+        if self.diagram_spec is not None:
+            dump = getattr(self.diagram_spec, "model_dump", None)
+            spec_payload = dump() if dump is not None else self.diagram_spec
         return {
             "answer_text":      self.answer_text,
             "citations":        [asdict(c) for c in self.citations],
@@ -303,6 +316,8 @@ class Response:
             "confidence_band":  self.confidence_band,
             "unresolved":       list(self.unresolved),
             "skill_used":       self.skill_used,
+            "diagram_spec":     spec_payload,
+            "degraded":         bool(self.degraded),
         }
 
 

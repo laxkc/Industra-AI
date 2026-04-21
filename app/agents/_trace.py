@@ -79,8 +79,8 @@ Design notes:
     * Best-effort emission — a permission error on the trace file
       must never fail the turn.  Fall through to a logger.warning and
       continue.
-    * No PII scrubbing here; that's a gateway concern.  Raw query text
-      lands in the trace as-is.
+    * No PII scrubbing here; that's an ops concern handled upstream
+      of log ingestion.  Raw query text lands in the trace as-is.
     * Callers pass the TurnResult already-built; this module is pure
       serialisation + file append.  No cross-talk with Plan / Evidence
       / Response internals beyond the public dataclass interface.
@@ -104,6 +104,80 @@ if TYPE_CHECKING:  # pragma: no cover — import-cycle shim
 logger = logging.getLogger("turn.trace")
 
 SCHEMA_VERSION = 1
+
+
+def _spec_trace_block(spec, result) -> dict[str, Any]:
+    """Phase Z-13 — assemble the ``trace.responder.spec`` sub-block.
+
+    Pulled into a helper so the trace writer's main function stays
+    readable.  Takes the spec (any of the three kinds) and the
+    ``TurnResult`` so we can fold in verdict-driven signals
+    (``grounded``, ``semantic_ok``, ``retries``) that don't live on
+    the spec itself.
+    """
+    # Layer hits — count each layer's contribution across the audit
+    # trail so ops can tell "this spec came from regex hits" from
+    # "this spec came from vocabulary + anchor agreement".
+    layer_hits = {"pattern": 0, "keyword": 0, "anchor": 0}
+    for rec in spec.extraction_trail or []:
+        if rec.layer in layer_hits:
+            layer_hits[rec.layer] += 1
+
+    # Node / edge counts — vary by kind; surface the most useful
+    # number for each.
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ConnectionSpec, SetupSpec, TechniqueSpec,
+    )
+    nodes = 0
+    edges = 0
+    if isinstance(spec, ConnectionSpec):
+        nodes = len(spec.components)
+        edges = len(spec.connections)
+    elif isinstance(spec, SetupSpec):
+        nodes = len(spec.steps)
+        edges = sum(len(s.depends_on) for s in spec.steps)
+    elif isinstance(spec, TechniqueSpec):
+        nodes = len(spec.anchors)
+        edges = len(spec.numerics)
+
+    # Grounded / semantic_ok are verdict-driven.  When verification
+    # ran and the reason is a Z-7 code we know the check failed; when
+    # verification accepted (no Z-7 reason in ``reason``) both pass.
+    grounded = True
+    semantic_ok = True
+    retries: list[dict[str, Any]] = []
+    if result.verification is not None:
+        reason = result.verification.reason or ""
+        if reason.startswith("spec_grounded"):
+            grounded = False
+        if any(reason.startswith(p) for p in (
+            "invalid_polarity", "edge_unbalanced",
+            "step_order_inverted", "missing_technique_label",
+        )):
+            semantic_ok = False
+        # Retries list — we currently only record the last verdict
+        # reason if a REDO-then-ACCEPT trail fired.  The EventType.REDO
+        # event history has the full trail; ops can cross-reference.
+        for ev in result.events:
+            from app.schemas.agent import EventType  # noqa: PLC0415
+            if ev.type == EventType.REDO:
+                retries.append({
+                    "reason_code": str(ev.payload.get("reason", "")),
+                    "succeeded":   True,  # a following ACCEPT in the final verdict
+                })
+
+    return {
+        "kind":                 spec.kind,
+        "confidence":           round(float(spec.confidence), 4),
+        "degraded":             bool(getattr(result.response, "degraded", False)),
+        "extraction_trail_len": len(spec.extraction_trail or []),
+        "layer_hits":           layer_hits,
+        "nodes":                nodes,
+        "edges":                edges,
+        "grounded":             grounded,
+        "semantic_ok":          semantic_ok,
+        "retries":              retries,
+    }
 
 # Serialise file writes — the orchestrator is synchronous today but
 # tests + future async callers can share the same path.
@@ -208,6 +282,15 @@ def build_turn_trace(
             "skill_used":       result.response.skill_used,
             "confidence_band":  result.response.confidence_band,
         }
+        # Phase Z-13 — DiagramSpec observability.  Surface every piece
+        # of the spec-render-ladder state so ops can replay "why did
+        # this diagram degrade" without running the trace through a
+        # debugger.  When no spec rode on the response (non-diagram
+        # turn, or fallback skill took over) the block is absent
+        # rather than None so the schema stays minimal.
+        spec = getattr(result.response, "diagram_spec", None)
+        if spec is not None:
+            responder_block["spec"] = _spec_trace_block(spec, result)
 
     # ── verdict ────────────────────────────────────────────────────────────
     verdict_block: dict[str, Any] | None = None

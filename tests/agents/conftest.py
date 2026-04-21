@@ -8,6 +8,33 @@ import types
 import pytest
 
 
+# ── Phase Z flag defaults ──────────────────────────────────────────────────
+# The runtime ``.env`` may enable the Z skill flags for live dev, but the
+# pre-Z routing / planner tests assume they are OFF (that's the baseline
+# the rule table ships with).  An autouse fixture defaults them OFF for
+# every agent-layer test; tests that exercise Z behaviour flip them back
+# on via their own monkeypatch.
+
+@pytest.fixture(autouse=True)
+def _z_flags_off_by_default(monkeypatch):
+    """Force every Phase Z feature flag to False before each test.
+    Tests that need a flag ON explicitly re-set it.  Keeps the
+    full suite environment-independent: whether ``.env`` enables
+    the skills or not, baseline routing assertions pass."""
+    import app.config as cfg
+    for flag in (
+        "DIAGRAM_CONNECTION_ENABLED",
+        "DIAGRAM_SETUP_STEPS_ENABLED",
+        "DIAGRAM_TECHNIQUE_ENABLED",
+        "DIAGRAM_SPEC_VALIDATION_ENABLED",
+        "DIAGRAM_SEMANTIC_VERIFIER_ENABLED",
+        "DIAGRAM_TARGETED_RETRY_ENABLED",
+    ):
+        if hasattr(cfg, flag):
+            monkeypatch.setattr(cfg, flag, False)
+    yield
+
+
 def _install_stubs() -> None:
     """
     Install lightweight stubs for heavy runtime deps (anthropic, psycopg,

@@ -557,8 +557,17 @@ Production-ready bar — every category below must hold on the green branch:
 | Memory hint promotion rate (fallback turns promoted to `memory_hint`) | ≥ 70% | Phase Y |
 | Follow-up detection rate (multi-turn cluster) | ≥ 60% | Phase Y |
 | Follow-up route accuracy (labelled `expected_source: memory_followup`) | ≥ 90% | Phase Y |
+| Diagram connection pass rate | ≥ 90% | Phase Z — `eval/phase5_runner.py` on `docs/diagram_task_cluster.json` |
+| Diagram setup pass rate | ≥ 90% | Phase Z |
+| Diagram technique pass rate | ≥ 85% | Phase Z |
+| Spec build rate (diagram turns with a non-null spec) | ≥ 80% | Phase Z |
+| Spec validation rate (built specs passing `validate_spec`) | ≥ 95% | Phase Z |
+| Spec confidence p50 | ≥ 0.70 | Phase Z |
+| Targeted-retry recovery rate (Z-7 REDOs converting to ACCEPT) | ≥ 60% | Phase Z |
 
 Phase Y memory metrics live under `session_memory` in `eval/thresholds.json` and are computed by the existing runner with the new `--sequential` flag against `docs/memory_eval_cluster.json`. The file `eval/snapshots/y-baseline.json` pins the first baseline — drift against it surfaces in the nightly regression comparison.
+
+Phase Z diagram metrics live under `task_specific_diagrams` in `eval/thresholds.json` and are computed against `docs/diagram_task_cluster.json` (20 rows: 8 connection + 6 setup + 6 technique). `eval/snapshots/z-baseline.json` pins the floor; 30 deterministic golden cases under `tests/agents/diagrams/golden/` exercise the spec builders end-to-end without Claude.
 
 ---
 

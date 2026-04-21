@@ -1,0 +1,100 @@
+{
+  "_description": "Phase Z-14 — technique-skill golden cases (12 total). Covers all three extraction paths (numeric / direction / motion) + combinations + failure modes.",
+  "_authored": "2026-04-20",
+  "cases": [
+    {
+      "id": "tech-01-angle-degrees",
+      "question": "What angle for 7018 flat weld?",
+      "evidence": {
+        "chunks": [{"page": 30, "section": "Technique", "text": "Hold the torch at 15 degrees for Stick."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_numerics": true, "numerics_min": 1, "angle_value": 15.0, "validates": true}
+    },
+    {
+      "id": "tech-02-angle-degree-sign",
+      "question": "Angle for flat weld",
+      "evidence": {
+        "chunks": [{"page": 30, "section": "Technique", "text": "Travel with the torch at 15° angle."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_numerics": true, "angle_value": 15.0, "validates": true}
+    },
+    {
+      "id": "tech-03-travel-speed-ipm",
+      "question": "Travel speed for MIG?",
+      "evidence": {
+        "chunks": [{"page": 30, "section": "Technique", "text": "Travel at 12 ipm for MIG on 3/16 in steel."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_numerics": true, "travel_speed_value": 12.0, "validates": true}
+    },
+    {
+      "id": "tech-04-direction-push",
+      "question": "Push or drag for TIG?",
+      "evidence": {
+        "chunks": [{"page": 31, "section": "Technique", "text": "Use a forehand technique (push) on thin aluminum."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_direction": true, "direction_kind": "push", "validates": true}
+    },
+    {
+      "id": "tech-05-direction-drag-backhand",
+      "question": "Forehand or backhand for Stick?",
+      "evidence": {
+        "chunks": [{"page": 31, "section": "Technique", "text": "Use backhand drag on overhead welds."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_direction": true, "direction_kind": "drag", "validates": true}
+    },
+    {
+      "id": "tech-06-motion-weave",
+      "question": "Weave or stringer?",
+      "evidence": {
+        "chunks": [{"page": 32, "section": "Technique", "text": "Use a weave pattern when the joint requires wider coverage."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_motion": true, "motion_kind": "weave", "validates": true}
+    },
+    {
+      "id": "tech-07-motion-stringer",
+      "question": "Stringer or weave for vertical?",
+      "evidence": {
+        "chunks": [{"page": 32, "section": "Technique", "text": "A stringer bead is best for vertical uphill progression."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_motion": true, "motion_kind": "stringer", "validates": true}
+    },
+    {
+      "id": "tech-08-combined-angle-push-stringer",
+      "question": "What angle for a stringer bead push technique?",
+      "evidence": {
+        "chunks": [{"page": 32, "section": "Technique", "text": "Hold at 15 degrees and push with a stringer bead."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_numerics": true, "has_direction": true, "has_motion": true, "confidence_min": 0.9, "validates": true}
+    },
+    {
+      "id": "tech-09-uphill-direction",
+      "question": "Uphill or downhill travel?",
+      "evidence": {
+        "chunks": [{"page": 33, "section": "Technique", "text": "Vertical uphill progression for thicker joints."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_direction": true, "direction_kind": "uphill", "validates": true}
+    },
+    {
+      "id": "tech-10-vague-no-spec",
+      "question": "What technique is best?",
+      "evidence": {
+        "chunks": [{"page": 30, "section": "Technique", "text": "Generic commentary about welding technique."}]
+      },
+      "expect": {"kind": "none"}
+    },
+    {
+      "id": "tech-11-unanchored-no-spec",
+      "question": "Push or drag?",
+      "evidence": {"chunks": []},
+      "expect": {"kind": "none"}
+    },
+    {
+      "id": "tech-12-out-of-range-rejected",
+      "question": "What angle for flat weld?",
+      "evidence": {
+        "chunks": [{"page": 30, "section": "Technique", "text": "Hold the torch at 180 degrees."}]
+      },
+      "expect": {"kind": "confirm_spec", "has_numerics": true, "angle_value": 180.0, "validates": false, "expected_failure_code": "consistency:out_of_range"}
+    }
+  ]
+}

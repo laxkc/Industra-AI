@@ -662,6 +662,142 @@ This is the staff-level bar. Ship the phases in order, measure each acceptance c
 
 ---
 
+## 17.9 Phase Z — task-specific diagrams (2026-04-20)
+
+Closes the "free-form Claude Mermaid/SVG drift" gap: pre-Z the
+responder handed Claude a shape directive and trusted it to plan
+component names, polarities, and geometry.  Phase Z adds three
+task-specific skills (`diagram_connection`, `diagram_setup`,
+`diagram_technique`) that build a **deterministic `DiagramSpec`** from
+retrieved evidence *before* Claude renders, so Claude's freedom is
+reduced to layout + styling.
+
+**Invariants:**
+
+- **No new agent, no new pipeline stage.**  Everything lives in
+  `output_agent.py` + `responder.py` + `verifier_agent.py` +
+  three skill markdowns.
+- **No new `OutputType` values.**  Connection + setup reuse
+  `DIAGRAM_STRUCTURAL`; technique reuses `DIAGRAM_SPATIAL`.
+- **Every spec carries a quantified `confidence`** and a
+  `GroundingRef` on every field — unanchored specs can't reach
+  Claude (hard gate in `validate_spec()`).
+- **Claude renders, never plans content.**  Node ids, labels,
+  polarities, numerics come from the spec; layout comes from
+  Claude.
+- **Feature-flagged rollout** — three skill flags + three
+  reliability flags, each independently revertable.
+- **One merge per step.**  17 merges, ≤ ~300 LOC + tests each.
+
+**Steps:**
+
+| Step | Scope |
+|---|---|
+| **Z-0a** | `_extractors/base.py` — 3-layer stack (`ExtractedField`, `GroundingRef`, `combine_extractions`, confidence math 0.90/0.65/0.45 + agreement bonus 0.10). |
+| **Z-0b** | `_extractors/vocabulary.py` — 140 synonyms × 7 categories (component / polarity / direction / motion / socket_role / process / material). |
+| **Z-1** | `schemas/diagram_spec.py` — Pydantic `DiagramSpec` base + `ConnectionSpec` / `SetupSpec` / `TechniqueSpec`; `Response.diagram_spec` + `Response.degraded` added. |
+| **Z-2** | `output_agent.validate_spec()` — completeness + consistency + grounding gate; reason codes like `consistency:polarity_mismatch`, `grounding:page_not_retrieved`. |
+| **Z-3** | Planner rule `diagram.connection` + contract (`min_spec_confidence`, `fallback_skill`). |
+| **Z-4** | `_extractors/connection.py` + `build_connection_spec()` — MIG/TIG/Stick/Flux-core rosters + polarity-bearing electrode edge. |
+| **Z-5** | `skills/diagram_connection.md`. |
+| **Z-6** | Responder confidence ladder: `≥ 0.7` normal, `[0.4, 0.7)` degraded, `< 0.4` fallback; `_render_spec_directive()` prepends SPEC JSON to the user prompt. |
+| **Z-7** | Verifier spec-grounding + semantic correctness (polarity mismatch, reversed edge, inverted step order, missing technique label). |
+| **Z-8** | Targeted-retry hints for 5 Z-7 reason codes. |
+| **Z-9** | `_extractors/setup.py` + setup rule + skill. |
+| **Z-10** | `_extractors/technique.py` (3 parallel paths) + technique rule + skill. |
+| **Z-11** | Subtype-ambiguity extension — two task-specific rules firing → clarifier. |
+| **Z-12** | Frontend render ladder: degraded badge, caption-fallback (rung 2), error-context chip; Zod schema `degraded` + `spec_summary` fields. |
+| **Z-13** | Observability — `trace.responder.spec` block (kind, confidence, layer_hits, nodes, edges, grounded, semantic_ok, retries); `spec.build` / `spec.validate` / `diagram.retry` loggers. |
+| **Z-14** | Per-skill golden test tables — 30 JSON cases (10 connection + 8 setup + 12 technique). |
+| **Z-15** | Eval metrics (8 new) + `task_specific_diagrams` thresholds + `docs/diagram_task_cluster.json` (20 rows) + `eval/snapshots/z-baseline.json`. |
+| **Z-16** | Docs (this section + `api.md` + `backend-testing-plan.md` + `architecture.md`). |
+| **Z-17** | Staged flag rollout — connection → setup → technique. |
+
+**Feature flags (all default `False`):**
+
+- `DIAGRAM_CONNECTION_ENABLED`, `DIAGRAM_SETUP_STEPS_ENABLED`,
+  `DIAGRAM_TECHNIQUE_ENABLED` — skill rules.
+- `DIAGRAM_SPEC_VALIDATION_ENABLED` — `validate_spec()` hard gate.
+- `DIAGRAM_SEMANTIC_VERIFIER_ENABLED` — Z-7 polarity/edge/step
+  checks.
+- `DIAGRAM_TARGETED_RETRY_ENABLED` — Z-8 reason-coded hints.
+- `DIAGRAM_SPEC_CONFIDENCE_MIN = 0.7`,
+  `DIAGRAM_SPEC_CONFIDENCE_DEGRADED = 0.4` — render-ladder bands.
+
+**What Z does not do:** no new OutputType, no multi-diagram turns,
+no learned extraction, no interactive diagram editing, no
+cross-session spec caching.  Still on the Claude-rendering path for
+final Mermaid/SVG; the spec constrains *what* gets rendered, not
+*how*.
+
+### 17.9.1 Rollout runbook (Z-17)
+
+Staged flag flips, each with a one-week shadow period before the
+next.  Never flip two flags in the same deploy — per-kind
+observability needs a clean signal.
+
+**Pre-flight (once, before stage 1):**
+
+1. Merge Z-0 through Z-16.  Confirm green regression.
+2. Commit `eval/snapshots/z-baseline.json` — the drift guard's
+   baseline.
+3. Confirm `.env` has every Z flag set to `0`.  A shadow deploy
+   with unflagged defaults gives us the "pre-Z behaviour" baseline.
+4. Run `python -m eval.phase5_runner --dataset
+   docs/diagram_task_cluster.json --json` once with all flags off
+   and stash the output as the "lower bound" (all rules fall
+   through to the generic diagram skill).
+
+**Stage 1 — `DIAGRAM_CONNECTION_ENABLED=1` (day 0):**
+
+- Flip the flag in prod env.  Leave `DIAGRAM_SPEC_VALIDATION_ENABLED`
+  / `DIAGRAM_SEMANTIC_VERIFIER_ENABLED` / `DIAGRAM_TARGETED_RETRY_ENABLED`
+  at `0` — enable the SKILL but not the reliability layer.
+- Watch for 24 h:
+  - `spec.build` log: `built=True` rate > 60%.
+  - `turn.trace`: `responder.spec.kind=="connection"` on connection
+    queries.
+  - `diagram_connection_pass_rate` in the next nightly eval ≥ 0.90.
+- If pass rate < 0.85 for two nightlies, revert
+  (`DIAGRAM_CONNECTION_ENABLED=0`) and open an incident.
+
+**Stage 2 — enable reliability layer (day 3):**
+
+- Flip `DIAGRAM_SPEC_VALIDATION_ENABLED=1`.  Then 48 h later
+  `DIAGRAM_SEMANTIC_VERIFIER_ENABLED=1`.  Then 48 h later
+  `DIAGRAM_TARGETED_RETRY_ENABLED=1`.
+- Per-flag watch: `spec.validate` false-positive rate < 5%;
+  polarity/edge/step reason codes showing ≤ 2% of turns;
+  `diagram_targeted_retry_recovery_rate` ≥ 0.60.
+
+**Stage 3 — `DIAGRAM_SETUP_STEPS_ENABLED=1` (day ~10):**
+
+- Same 24-h smoke, nightly eval, 48-h confirmation cycle.
+
+**Stage 4 — `DIAGRAM_TECHNIQUE_ENABLED=1` (day ~17):**
+
+- Final skill.  After confirmation, commit a fresh
+  `eval/snapshots/z-baseline.json` with the live numbers so the
+  drift guard catches future regressions.
+
+**Kill switches (any stage):**
+
+- Per-skill revert — flip the kind's flag to `0` and redeploy.
+  Rule disappears from `_RULES`, routing falls to the
+  pre-Z skill (polarity.diagram / diagram.structural /
+  diagram.spatial).  Pre-Z behaviour is bit-identical.
+- Reliability-layer revert — flip `DIAGRAM_SPEC_VALIDATION_ENABLED=0`
+  or `DIAGRAM_SEMANTIC_VERIFIER_ENABLED=0`.  Specs still build but
+  the gate/checks are dark.
+
+**Exit criterion (Phase Z done):**
+
+All three skill flags on, all three reliability flags on, nightly
+eval meets every `task_specific_diagrams` threshold, baseline
+snapshot refreshed.
+
+---
+
 ## 17.8 Phase Y — session memory (2026-04-19)
 
 Closes the multi-turn continuity gap: every turn before Y ran against an

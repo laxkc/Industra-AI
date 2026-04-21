@@ -672,6 +672,211 @@ def _generative_grounding_check(
     return (True, "")
 
 
+# ── Phase Z-7 — DiagramSpec grounding + semantic correctness ──────────────
+# Two checks that only fire when ``response.diagram_spec`` is set
+# (Z-1 / Z-6 populate it on spec-backed skills).  Both are additive —
+# they never alter the verdict for pre-Z turns.
+#
+# ``_validate_spec_grounding``: every label extracted from the
+# rendered payload must be present in the spec.  Catches "Claude
+# invented a filler rod that isn't in the MIG roster" class of drift.
+#
+# ``_validate_semantic_correctness``: kind-specific cross-checks —
+# polarity match, edge direction, step-order, technique label
+# presence.  Gated by ``DIAGRAM_SEMANTIC_VERIFIER_ENABLED`` because
+# it's the most rollout-sensitive layer.
+
+def _spec_label_set(spec) -> set[str]:
+    """Collect every label the spec declares, lower-cased for the
+    containment checks.  Kind-dispatched so each shape exposes its
+    own vocabulary."""
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ConnectionSpec, SetupSpec, TechniqueSpec,
+    )
+    labels: set[str] = set()
+    if isinstance(spec, ConnectionSpec):
+        for c in spec.components:
+            labels.add(c.label.lower())
+        for s in spec.sockets:
+            labels.add(s.label.lower())
+        for conn in spec.connections:
+            labels.add(conn.label.lower())
+            if conn.polarity:
+                labels.add(conn.polarity.lower())
+    elif isinstance(spec, SetupSpec):
+        for step in spec.steps:
+            labels.add(step.label.lower())
+    elif isinstance(spec, TechniqueSpec):
+        for n in spec.numerics:
+            # Claude may render "15", "15.0", "15 deg", or "15.0 deg".
+            # Cover both formats + both unit pairings so a trailing-
+            # zero difference doesn't falsely flag ``spec_grounded``.
+            v = float(n.value)
+            formatted_vals: list[str] = [str(v)]
+            if v == int(v):
+                formatted_vals.append(str(int(v)))
+            for fv in formatted_vals:
+                labels.add(fv.lower())
+                labels.add(f"{fv} {n.unit}".lower())
+        if spec.direction is not None:
+            labels.add(spec.direction.kind.lower())
+        if spec.motion is not None:
+            labels.add(spec.motion.kind.lower())
+    return labels
+
+
+def _extract_payload_labels(content: str, kind: str) -> list[str]:
+    """Pull renderable labels out of the artifact payload."""
+    if not content:
+        return []
+    if kind in ("connection", "setup"):
+        # Mermaid: labels sit in [square] brackets for nodes and
+        # |pipes| for edge labels.
+        node = re.findall(r"\[([^\]]+)\]", content)
+        edge = re.findall(r"\|([^\|]+)\|", content)
+        return [s.strip() for s in node + edge if s.strip()]
+    if kind == "technique":
+        # SVG: text content inside <text>...</text>.
+        return [s.strip() for s in re.findall(
+            r"<text[^>]*>([^<]+)</text>", content, flags=re.I
+        ) if s.strip()]
+    return []
+
+
+def _label_in_spec(label: str, spec_labels: set[str]) -> bool:
+    """Case-insensitive containment.  A rendered label is accepted
+    when it equals or is a substring of any spec label (or vice
+    versa) — layout line wraps and short synonyms don't trip the
+    grounding gate."""
+    needle = label.lower()
+    if needle in spec_labels:
+        return True
+    for candidate in spec_labels:
+        if needle in candidate or candidate in needle:
+            return True
+    return False
+
+
+def _validate_spec_grounding(response: Response) -> tuple[bool, str]:
+    """Every rendered label must be present in the spec.  First miss
+    returns ``spec_grounded:<label>``.  No-op when the response has
+    no ``diagram_spec``."""
+    spec = getattr(response, "diagram_spec", None)
+    if spec is None:
+        return (True, "")
+    content = _unwrap_payload(response.artifact_payload)
+    if not content:
+        return (True, "")
+    rendered = _extract_payload_labels(content, kind=spec.kind)
+    if not rendered:
+        return (True, "")
+    spec_labels = _spec_label_set(spec)
+    for label in rendered:
+        if not _label_in_spec(label, spec_labels):
+            return (False, f"spec_grounded:{label}")
+    return (True, "")
+
+
+# ── Semantic correctness (per-kind) ───────────────────────────────────────
+
+def _check_connection_semantics(spec, content: str) -> tuple[bool, str]:
+    """Connection-specific semantic checks.
+
+    Polarity: every polarity token (DCEP / DCEN / AC) appearing in
+    the Mermaid source must equal the spec's declared polarity for
+    the electrode edge.  Catches "spec says DCEP, Claude wrote
+    DCEN" — the exact class of regression v1 missed.
+
+    Edge direction: the spec's polarity-bearing edge declares
+    ``(from_id → to_id)``; Mermaid must render an arrow in that
+    direction, not reversed.
+    """
+    # Find the spec's polarity edge (first edge with polarity set).
+    polarity_edge = next(
+        (c for c in spec.connections if c.polarity is not None),
+        None,
+    )
+    if polarity_edge is None:
+        return (True, "")
+    declared = polarity_edge.polarity
+
+    # Every polarity token in the rendered mermaid must match.
+    for token in re.findall(r"\bDCE[PN]|\bAC\b", content, flags=re.I):
+        if token.upper() != declared:
+            return (False, f"invalid_polarity:{token.upper()}_vs_{declared}")
+
+    # Edge direction check.  Mermaid node ids may carry bracket
+    # labels (``t[Torch]``) and the arrow carries an optional pipe
+    # label (``-->|edge|``).  The regex tolerates both so "spec says
+    # m → t but the rendered line is `t[Torch] -->|…| m[Welder]`"
+    # triggers a reversal flag.
+    reversed_pattern = (
+        rf"\b{re.escape(polarity_edge.to_id)}\b"
+        r"(?:\[[^\]]*\])?\s*-->\s*(?:\|[^|]*\|\s*)?"
+        rf"\b{re.escape(polarity_edge.from_id)}\b"
+    )
+    if re.search(reversed_pattern, content):
+        return (False,
+                f"edge_unbalanced:{polarity_edge.to_id}→{polarity_edge.from_id}")
+
+    return (True, "")
+
+
+def _check_setup_semantics(spec, content: str) -> tuple[bool, str]:
+    """Setup-specific check: every ``depends_on`` edge the spec
+    declares must render with the correct direction.  A rendered
+    arrow that points *from* a higher step *to* a lower step is an
+    inverted dependency."""
+    for step in spec.steps:
+        for dep in step.depends_on:
+            # Mermaid: ``<dep> --> <step>`` is correct.  Reversed:
+            # ``<step> --> <dep>`` is inversion.
+            # Step ids in the spec are numeric (step_no); rendered
+            # Mermaid may use them as labels or as node ids.
+            inv_pat = re.compile(
+                rf"\b(?:s{step.step_no}|step{step.step_no}|{step.step_no})\s*-->\s*"
+                rf"\b(?:s{dep}|step{dep}|{dep})\b",
+            )
+            if inv_pat.search(content):
+                return (False, f"step_order_inverted:{step.step_no}→{dep}")
+    return (True, "")
+
+
+def _check_technique_semantics(spec, content: str) -> tuple[bool, str]:
+    """Technique-specific check: when the spec declares a direction
+    or motion, the rendered SVG's text nodes must mention its canonical
+    kind (push / drag / weave / stringer / ...)."""
+    if spec.direction is not None:
+        kind = spec.direction.kind.lower()
+        if kind not in content.lower():
+            return (False, f"missing_technique_label:{kind}")
+    if spec.motion is not None:
+        kind = spec.motion.kind.lower()
+        if kind not in content.lower():
+            return (False, f"missing_technique_label:{kind}")
+    return (True, "")
+
+
+def _validate_semantic_correctness(response: Response) -> tuple[bool, str]:
+    """Run the per-kind semantic check.  No-op when the response has
+    no ``diagram_spec``.  Caller gates on
+    ``DIAGRAM_SEMANTIC_VERIFIER_ENABLED`` so this layer ships dark
+    first."""
+    spec = getattr(response, "diagram_spec", None)
+    if spec is None:
+        return (True, "")
+    content = _unwrap_payload(response.artifact_payload)
+    if not content:
+        return (True, "")
+    if spec.kind == "connection":
+        return _check_connection_semantics(spec, content)
+    if spec.kind == "setup":
+        return _check_setup_semantics(spec, content)
+    if spec.kind == "technique":
+        return _check_technique_semantics(spec, content)
+    return (True, "")
+
+
 def _tool_invocation_check(
     plan: Plan, evidence: Evidence,
 ) -> tuple[bool, str]:
@@ -716,6 +921,10 @@ def _decide_action(
     tool_reason: str = "",
     generative_ok: bool = True,
     generative_reason: str = "",
+    spec_grounding_ok: bool = True,
+    spec_grounding_reason: str = "",
+    semantic_ok: bool = True,
+    semantic_reason: str = "",
     redo_attempt: int,
     max_redos: int,
 ) -> tuple[VerdictAction, str]:
@@ -751,6 +960,21 @@ def _decide_action(
         if redo_attempt < max_redos:
             return VerdictAction.REDO, generative_reason or "generative_grounding_failed"
         return VerdictAction.ACCEPT, f"{generative_reason or 'generative_grounding_failed'}_after_max_redos"
+    # Phase Z-7 — spec grounding: label coverage.  Runs after the W-11
+    # generative-grounding hook so spec-backed skills get the tighter
+    # bound WITHOUT bypassing the broader text-grounding gate.
+    if not spec_grounding_ok:
+        if redo_attempt < max_redos:
+            return VerdictAction.REDO, spec_grounding_reason or "spec_grounded"
+        return VerdictAction.ACCEPT, f"{spec_grounding_reason or 'spec_grounded'}_after_max_redos"
+    # Phase Z-7 — semantic correctness: polarity / edge direction /
+    # step order / technique label presence.  Flag-gated by the
+    # caller; a failure here fires a reason-coded REDO that the
+    # targeted-retry engine (Z-8) will consume.
+    if not semantic_ok:
+        if redo_attempt < max_redos:
+            return VerdictAction.REDO, semantic_reason or "semantic_mismatch"
+        return VerdictAction.ACCEPT, f"{semantic_reason or 'semantic_mismatch'}_after_max_redos"
     if not tool_ok:
         if redo_attempt < max_redos:
             return VerdictAction.REDO, tool_reason or "tool_not_invoked"
@@ -816,6 +1040,17 @@ def verify(
         generative_ok, generative_reason = _generative_grounding_check(
             response, plan, evidence,
         )
+        # Phase Z-7 — spec grounding (always on for spec-backed turns;
+        # no-op when ``response.diagram_spec`` is None) + semantic
+        # correctness (flag-gated during rollout).
+        spec_grounding_ok, spec_grounding_reason = _validate_spec_grounding(
+            response,
+        )
+        semantic_ok, semantic_reason = True, ""
+        if _cfg.DIAGRAM_SEMANTIC_VERIFIER_ENABLED:
+            semantic_ok, semantic_reason = _validate_semantic_correctness(
+                response,
+            )
         thin = evidence.is_thin()
         action, reason = _decide_action(
             grounded=grounded, ungrounded_spans=ungrounded,
@@ -826,6 +1061,9 @@ def verify(
             structural_ok=structural_ok, structural_reason=structural_reason,
             tool_ok=tool_ok, tool_reason=tool_reason,
             generative_ok=generative_ok, generative_reason=generative_reason,
+            spec_grounding_ok=spec_grounding_ok,
+            spec_grounding_reason=spec_grounding_reason,
+            semantic_ok=semantic_ok, semantic_reason=semantic_reason,
             redo_attempt=redo_attempt, max_redos=mr,
         )
         source = "rule"
@@ -987,6 +1225,67 @@ def build_redo_hint(verdict: Verification) -> str:
             "evidence is silent, describe the geometry in prose instead "
             "of inventing a specific figure."
         )
+    # Phase Z-8 — reason-coded targeted retry for spec-backed diagrams.
+    # Each branch translates a Z-7 reason code into a specific
+    # corrective prompt so Claude fixes the exact problem on one REDO
+    # rather than guessing.  Gated by ``DIAGRAM_TARGETED_RETRY_ENABLED``
+    # — flag off falls to the generic grounding hint below, preserving
+    # pre-Z behaviour.
+    from app import config as _cfg  # noqa: PLC0415
+    if _cfg.DIAGRAM_TARGETED_RETRY_ENABLED:
+        # spec_grounded:<label>  — a rendered label not present in
+        # the spec.  The label may contain colons (e.g. edge labels)
+        # so use partition(":") once and keep the rest as the label.
+        if verdict.reason.startswith("spec_grounded:"):
+            _, _, label = verdict.reason.partition(":")
+            return (
+                f"Your previous diagram contained the label {label!r} which "
+                "is NOT in the spec.  Remove it.  The spec is authoritative "
+                "— render only components / edges / labels that appear in "
+                "the SPEC block verbatim."
+            )
+        # invalid_polarity:<got>_vs_<expected>
+        if verdict.reason.startswith("invalid_polarity:"):
+            _, _, detail = verdict.reason.partition(":")
+            got, _, expected = detail.partition("_vs_")
+            return (
+                f"Your previous diagram rendered polarity {got!r} on the "
+                f"electrode edge, but the spec says {expected!r}.  Swap "
+                "the polarity suffix.  Do NOT second-guess the spec — the "
+                "polarity is sourced from ``lookup_polarity`` and is "
+                "authoritative for this process."
+            )
+        # edge_unbalanced:<to>→<from>  — the rendered arrow goes the
+        # wrong way relative to the spec's from_id → to_id.
+        if verdict.reason.startswith("edge_unbalanced:"):
+            _, _, edge = verdict.reason.partition(":")
+            to_id, _, from_id = edge.partition("→")
+            return (
+                f"Your previous diagram rendered the electrode edge as "
+                f"`{to_id} --> {from_id}` — reversed.  Spec says "
+                f"`{from_id} --> {to_id}`.  Render the arrow in that "
+                "direction."
+            )
+        # step_order_inverted:<a>→<b>  — inverted depends_on edge.
+        if verdict.reason.startswith("step_order_inverted:"):
+            _, _, edge = verdict.reason.partition(":")
+            a, _, b = edge.partition("→")
+            return (
+                f"Your previous setup diagram inverted the dependency "
+                f"`step {a} --> step {b}`.  Spec says step {a} depends on "
+                f"step {b}, so the arrow must go `step {b} --> step {a}` "
+                "(dependency points forward in time)."
+            )
+        # missing_technique_label:<kind>
+        if verdict.reason.startswith("missing_technique_label:"):
+            _, _, kind = verdict.reason.partition(":")
+            return (
+                f"Your previous technique diagram omitted the label "
+                f"{kind!r}.  Add a ``<text>`` element inside the SVG with "
+                f"the exact word {kind!r} so the viewer can see which "
+                "technique the diagram depicts."
+            )
+
     if verdict.ungrounded_spans:
         spans = ", ".join(f"'{s}'" for s in verdict.ungrounded_spans[:6])
         return (

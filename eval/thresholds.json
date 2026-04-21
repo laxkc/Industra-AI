@@ -59,6 +59,17 @@
     "followup_route_accuracy_min":      0.90
   },
 
+  "task_specific_diagrams": {
+    "_description": "Phase Z — task-specific diagram skills (connection / setup_steps / technique).  Pass rates are the bottom-line 'did users get a usable diagram?' signal; spec_build_rate catches extractor regressions; spec_validation_rate catches consistency / grounding drift; confidence p50 + targeted_retry_recovery are quality proxies.  Computed by ``eval/phase5_runner.py`` on ``docs/diagram_task_cluster.json`` (20 rows).",
+    "diagram_connection_pass_rate_min":          0.90,
+    "diagram_setup_pass_rate_min":               0.90,
+    "diagram_technique_pass_rate_min":           0.85,
+    "diagram_spec_build_rate_min":               0.80,
+    "diagram_spec_validation_rate_min":          0.95,
+    "diagram_spec_confidence_p50_min":           0.70,
+    "diagram_targeted_retry_recovery_rate_min":  0.60
+  },
+
   "latency": {
     "query_p50_ms_max": 2000,
     "query_p95_ms_max": 6000,

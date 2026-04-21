@@ -9,14 +9,17 @@ Prox is a multimodal hybrid RAG system for technical PDF manuals. A user uploads
 ```
 Browser (Next.js 15 — port 3000)
          ↓  HTTP / SSE  —  X-API-Key header
-API Gateway (FastAPI — port 8000)
-         ↓  forwards all /api/** requests
-Backend (FastAPI — port 8001)
+App (FastAPI — port 8000)
          ↓  reads / writes
 PostgreSQL :5432 · Weaviate :8080 · Redis :6379 · Local Disk
          ↓  external calls
 Anthropic API (Claude Haiku 4-5) · BGE-M3 (local embedding model)
 ```
+
+The app is one FastAPI process. All public routes live under `/api/*`;
+`GET /api/health` is the only unauthenticated path. CORS, API-key auth,
+request logging, and error-envelope normalisation are middleware on
+this single process — there is no separate gateway/BFF layer.
 
 ---
 
@@ -25,8 +28,7 @@ Anthropic API (Claude Haiku 4-5) · BGE-M3 (local embedding model)
 | Service | Port | Technology |
 |---|---|---|
 | Frontend | 3000 | Next.js 15 (App Router) |
-| Gateway | 8000 | FastAPI + Uvicorn |
-| Backend | 8001 | FastAPI + Uvicorn |
+| App | 8000 | FastAPI + Uvicorn |
 | PostgreSQL | 5432 | PostgreSQL 17 |
 | Redis | 6379 | Redis 8 Alpine |
 | Weaviate | 8080 | Weaviate 1.36 HTTP |
@@ -122,9 +124,10 @@ Button, Card, Input, Dialog, Badge, Alert, Skeleton, Progress, Tooltip, ScrollAr
 
 ---
 
-## Layer 2 — API Gateway / BFF (FastAPI, port 8000)
+## Layer 2 — App (FastAPI, port 8000)
 
-A thin layer the browser talks to directly. It authenticates, logs, and forwards.
+All business logic lives in one process. The app owns the public
+boundary directly — authenticates, logs, and serves.
 
 ### Middleware Stack (outermost → innermost)
 
@@ -132,39 +135,20 @@ A thin layer the browser talks to directly. It authenticates, logs, and forwards
 1. CORSMiddleware
    Allows: http://localhost:3000, credentials: true, all methods and headers
 
-2. APIKeyMiddleware  (auth.py)
+2. APIKeyMiddleware  (app/middleware/api_key.py)
    Checks X-API-Key header using hmac timing-safe comparison
    Exempt path: GET /api/health
-   Dev mode: bypassed when API_KEY_SECRET=None
+   Dev mode: bypassed when API_KEY_SECRET is unset
 
 3. Request Logger
    Logs JSON per request: method · path · status · duration_ms
 
-4. Routers
+4. Error-envelope handlers  (app/utils/errors.py)
+   Normalises HTTPException + 404 + validation errors to
+   {"error": {"code": ..., "message": ...}} per docs/api.md §5
+
+5. Routers (all mounted under /api)
 ```
-
-### Gateway Routers
-
-| Router | Endpoints | Notes |
-|---|---|---|
-| `health.py` | `GET /api/health` | Proxied health check |
-| `sessions.py` | Session management routes | Selective proxy with minor transforms |
-| `pipeline.py` | Pipeline SSE stream routes | SSE-aware proxy, preserves chunked transfer encoding |
-| `query.py` | Chat query route | Proxies POST + SSE response |
-| `proxy.py` | `ALL /api/**` | Catch-all forwarder — registered last |
-
-### Utilities
-
-| File | Purpose |
-|---|---|
-| `utils/cache.py` | Redis caching layer for gateway-level response caching |
-| `utils/errors.py` | Standardised error response helpers |
-
----
-
-## Layer 3 — Backend (FastAPI, port 8001)
-
-All business logic lives here. The gateway forwards every request to this service.
 
 ### Routers
 
@@ -366,13 +350,53 @@ All results streamed back to the browser as SSE events.
 
 ---
 
+#### Step 5a — Phase Z DiagramSpec layer (`_extractors/`, `output_agent.build_*_spec`)
+
+Task-specific diagram skills (`diagram_connection.md`, `diagram_setup.md`, `diagram_technique.md`) insert a **deterministic spec layer** between evidence and Claude:
+
+```
+Evidence  →  Extractor stack (pattern / keyword / anchor)  →  combine_extractions
+             │
+             ▼
+          DiagramSpec (ConnectionSpec | SetupSpec | TechniqueSpec)
+             │
+             ▼
+          validate_spec()   ← hard gate: completeness + consistency + grounding
+             │
+             ▼
+          Confidence ladder (responder):
+             • ≥ 0.7  → render with spec (normal)
+             • [0.4, 0.7) → render + degraded badge
+             • < 0.4  → fallback skill (diagram_structural.md / diagram_spatial.md)
+             │
+             ▼
+          Claude renders Mermaid / SVG FROM the spec — not free-form
+             │
+             ▼
+          Verifier: _validate_spec_grounding + _validate_semantic_correctness
+             │
+             ▼
+          Z-8 targeted retry on Z-7 reason codes
+```
+
+Key properties:
+
+- **Every spec field carries a `GroundingRef`** — unanchored specs can't reach Claude.
+- **`Response.diagram_spec` + `Response.degraded`** ride on the turn result; orchestrator surfaces them as `artifact.degraded` + `artifact.spec_summary` on the SSE event.
+- **Feature-flagged** — three skill flags + three reliability flags, all default off.
+- **No new agents, no new pipeline stages** — the spec layer fits inside `output_agent.py` + `responder.py` + `verifier_agent.py`.
+
+Source-of-truth references: `app/schemas/diagram_spec.py` (Pydantic spec), `app/agents/_extractors/` (extractor stack), `docs/web-refactor-plan-v4.md §17.9` (phase plan).
+
+---
+
 ### Job Runner (`job_runner.py`)
 
 Async background task loop. Picks up pending jobs from the `jobs` table, runs the appropriate ingestion phase function, writes progress (0–100) back to the DB on each callback, and emits SSE events so the browser's `DocumentChips` updates in real time. Handles phase errors without crashing — marks the job `failed` and records `last_error` in the `documents` table.
 
 ---
 
-## Layer 4 — Databases & Storage
+## Layer 3 — Databases & Storage
 
 ### PostgreSQL (port 5432)
 
@@ -407,9 +431,8 @@ Vector index: HNSW, cosine distance, 1024 dimensions. No built-in vectorizer —
 
 ### Redis (port 6379)
 
-- Gateway-level response caching (`utils/cache.py`)
 - Job queue for background ingestion tasks
-- Session state caching
+- Agent-layer caches (intent / retrieval / rerank / verdict) when `AGENT_CACHE_ENABLED=1`
 
 ### Local Disk (`storage/documents/{doc_id}/`)
 
@@ -429,7 +452,7 @@ sections.json              written by Phase 3
 
 ---
 
-## Layer 5 — External Services
+## Layer 4 — External Services
 
 | Service | Used by | Purpose |
 |---|---|---|
@@ -440,7 +463,7 @@ sections.json              written by Phase 3
 
 ## Authentication Flow
 
-Every browser request includes an `X-API-Key: {secret}` header (injected by `lib/api.ts`). The Gateway's `APIKeyMiddleware` performs a timing-safe HMAC comparison against `API_KEY_SECRET`. `GET /api/health` is the only public path. In development when `API_KEY_SECRET=None`, the middleware is bypassed entirely.
+Every browser request includes an `X-API-Key: {secret}` header (injected by `lib/api.ts`). The app's `APIKeyMiddleware` performs a timing-safe HMAC comparison against `API_KEY_SECRET`. `GET /api/health` is the only public path. In development when `API_KEY_SECRET` is unset, the middleware is bypassed entirely.
 
 ---
 

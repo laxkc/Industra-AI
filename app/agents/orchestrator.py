@@ -201,12 +201,64 @@ def _response_event_payload(
         from app.schemas.artifact_normalise import normalise_artifact  # noqa: PLC0415
         canonical = normalise_artifact(plan.output_type, response.artifact_payload)
         if canonical is not None:
-            out["artifact"] = {
+            artifact_block: dict = {
                 "artifact_type": plan.output_type.value,
                 "title":         f"{plan.intent.value.title()} — {plan.output_type.value}",
                 "content":       canonical,
             }
+            # Phase Z-12/13 — when the responder built a DiagramSpec
+            # the artifact rides with two extra fields the frontend's
+            # render ladder consumes:
+            #   * ``degraded`` — the spec confidence landed in the
+            #     [0.4, 0.7) band.
+            #   * ``spec_summary`` — ``{title, items[]}`` used as the
+            #     rung-2 caption fallback when the normal renderer
+            #     can't parse the Mermaid/SVG source.
+            if getattr(response, "degraded", False):
+                artifact_block["degraded"] = True
+            if getattr(response, "diagram_spec", None) is not None:
+                artifact_block["spec_summary"] = _spec_summary_for_artifact(
+                    response.diagram_spec,
+                )
+            out["artifact"] = artifact_block
     return out
+
+
+def _spec_summary_for_artifact(spec) -> dict:
+    """Build the frontend's ``spec_summary = {title, items[]}`` from
+    a DiagramSpec.  Kind-dispatched so each shape exposes its most
+    useful surface as bullet items (components for connection, step
+    labels for setup, numeric + direction + motion for technique).
+
+    Keep items ≤ 12 — the frontend's CaptionFallback caps the render
+    there anyway, and longer lists don't help the user diagnose.
+    """
+    from app.schemas.diagram_spec import (  # noqa: PLC0415
+        ConnectionSpec, SetupSpec, TechniqueSpec,
+    )
+    items: list[str] = []
+    if isinstance(spec, ConnectionSpec):
+        for c in spec.components:
+            items.append(c.label)
+        for conn in spec.connections:
+            label = conn.label
+            if conn.polarity:
+                label = f"{label} ({conn.polarity})"
+            items.append(label)
+    elif isinstance(spec, SetupSpec):
+        for step in spec.steps:
+            items.append(f"{step.step_no}. {step.label}")
+    elif isinstance(spec, TechniqueSpec):
+        for n in spec.numerics:
+            items.append(f"{n.quantity.replace('_', ' ')}: {n.value} {n.unit}")
+        if spec.direction is not None:
+            items.append(f"direction: {spec.direction.kind}")
+        if spec.motion is not None:
+            items.append(f"motion: {spec.motion.kind}")
+    return {
+        "title": spec.title,
+        "items": items[:12],
+    }
 
 
 def _verdict_event_payload(v: Verification, *, budget: _budget.BudgetReport) -> dict:
@@ -768,6 +820,20 @@ def run_turn(
             })
             redo_hint = _verifier.build_redo_hint(verdict)
             hint = f"{base_hint}\n\n{redo_hint}".strip() if base_hint else redo_hint
+            # Phase Z-13 — ``diagram.retry`` logger.  One INFO line per
+            # REDO with the reason code that drove it so ops can
+            # measure targeted-retry recovery rates per code.  The
+            # ``succeeded`` field is ``null`` at emit time; the final
+            # verdict's event sequence tells the downstream consumer
+            # whether the retry converted the verdict to ACCEPT.
+            if (verdict.reason or "").split(":", 1)[0] in (
+                "spec_grounded", "invalid_polarity", "edge_unbalanced",
+                "step_order_inverted", "missing_technique_label",
+            ):
+                logging.getLogger("diagram.retry").info(
+                    "reason=%s skill=%s attempt=%d",
+                    verdict.reason, plan.skill, redo_attempt + 1,
+                )
             redo_attempt += 1
             continue
 
