@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "Prox API",
-    "_postman_id": "prox-gateway-api-v1",
-    "description": "Prox RAG API \u2014 public contract exposed by the gateway on :8000.\n\nAll paths are rooted at `{{base_url}}` (default `http://localhost:8000/api`). IDs captured from POSTs (session, document, job, failure report) land in environment vars automatically \u2014 run the requests in folder order for a coherent end-to-end flow.\n\nError shape is always `{\"error\":{\"code\":\"\u2026\",\"message\":\"\u2026\"}}` \u2014 guaranteed by the gateway's `normalize_response_body` helper.\n\nSSE endpoints (query_stream, process-stream, jobs/:id/stream) work in the Postman native app but not the web client.",
+    "name": "Industra AI API",
+    "_postman_id": "industra-ai-api-v1",
+    "description": "Industra AI RAG API \u2014 public contract exposed by the FastAPI app on :8000.\n\nAll paths are rooted at `{{base_url}}` (default `http://localhost:8000/api`). IDs captured from POSTs (session, document, job, failure report) land in environment vars automatically \u2014 run the requests in folder order for a coherent end-to-end flow.\n\nError shape is always `{\"error\":{\"code\":\"\u2026\",\"message\":\"\u2026\"}}` \u2014 guaranteed by `app/middleware.py`.\n\nSSE endpoints (query_stream, process-stream, jobs/:id/stream) work in the Postman native app but not the web client.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -43,7 +43,7 @@
                 "health"
               ]
             },
-            "description": "Gateway \u2192 app round-trip health check. Exempt from X-API-Key and X-Internal-Token. Returns `{status, postgres_connected, redis_connected, weaviate_connected, search_backend, collection_name}`."
+            "description": "App health check. Exempt from X-API-Key. Returns `{status, postgres_connected, redis_connected, weaviate_connected, search_backend, collection_name}`."
           }
         }
       ]
@@ -70,7 +70,7 @@
                 }
               ]
             },
-            "description": "List sessions, newest first. Plain proxy through the gateway."
+            "description": "List sessions, newest first. Plain GET — list sessions newest first."
           }
         },
         {
@@ -145,7 +145,7 @@
                 "{{session_id}}"
               ]
             },
-            "description": "Session detail. The app returns the enriched shape directly (`{\u2026session, document_count, documents[]}`); request passes through the gateway's catch-all proxy."
+            "description": "Session detail. The app returns the enriched shape directly (`{\u2026session, document_count, documents[]}`);."
           }
         },
         {
@@ -163,7 +163,7 @@
                 "documents"
               ]
             },
-            "description": "Documents attached to this session. Plain forward through the gateway catch-all."
+            "description": "Documents attached to this session. Plain GET — documents attached to this session."
           }
         },
         {
@@ -207,7 +207,7 @@
                 "documents"
               ]
             },
-            "description": "Upload a document (multipart). Dedicated gateway route \u2014 validates size/MIME, forwards to app, invalidates session cache. Response `document_id` is captured."
+            "description": "Upload a document (multipart). Validates size + MIME and persists the upload. Response `document_id` is captured."
           }
         },
         {
@@ -225,11 +225,11 @@
                 "queries"
               ]
             },
-            "description": "Conversation history for this session. Each row: `{query_id, question, answer, artifact?, document_id?, created_at}` (Phase-5 shape)."
+            "description": "Conversation history for this session. Each row: `{query_id, question, answer, artifact?, document_id?, created_at}`."
           }
         },
         {
-          "name": "POST /sessions/:id/query_stream (SSE \u2014 agent orchestrator)",
+          "name": "POST /sessions/:id/query_stream (SSE)",
           "request": {
             "method": "POST",
             "header": [
@@ -257,7 +257,7 @@
                 "query_stream"
               ]
             },
-            "description": "Phase-3 agent orchestrator SSE stream. Emits: `plan`, `tool_start`, `evidence`, `token`, `artifact`, `verdict`, `done` (or `clarification` / `blocked` / `error`). Requires at least one ready `document_id`.\n\n**SSE works only in the Postman desktop app.**"
+            "description": "Single-turn responder SSE stream. Emits: `plan`, `evidence`, `token` or `artifact`, `done` (or `error`). Requires at least one ready `document_id`.\n\n**SSE works only in the Postman desktop app.**"
           }
         },
         {
@@ -628,7 +628,7 @@
                 "page-1.png"
               ]
             },
-            "description": "Extracted page PNG. Served by the app's StaticFiles mount at `/assets`, forwarded by the gateway catch-all. Used by the frontend PageViewer."
+            "description": "Extracted page PNG. Served by the app's StaticFiles mount at `/api/assets`. Used by the frontend PageViewer."
           }
         }
       ]

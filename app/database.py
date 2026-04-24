@@ -34,3 +34,14 @@ def check_connection() -> tuple[bool, str]:
         return True, "Connected"
     except Exception as exc:
         return False, str(exc)
+
+
+def latest_document_version_id(document_id: str) -> str | None:
+    """Return the most recent ``document_versions.id`` for this document, or None."""
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT id FROM document_versions WHERE document_id = %s "
+            "ORDER BY version_number DESC LIMIT 1",
+            (document_id,),
+        ).fetchone()
+    return str(row["id"]) if row else None

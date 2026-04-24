@@ -3,7 +3,7 @@ import weaviate
 
 from fastapi import APIRouter
 
-from app.config import REDIS_URL, SEARCH_BACKEND, WEAVIATE_COLLECTION, WEAVIATE_URL
+from app.config import REDIS_URL, SEARCH_BACKEND, WEAVIATE_COLLECTION
 from app.database import check_connection
 from app.schemas.health import HealthResponse
 

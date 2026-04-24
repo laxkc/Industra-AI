@@ -1,10 +1,8 @@
-import asyncio as _asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import StreamingResponse as _StreamingResponse
 from pydantic import BaseModel
 
 from app.database import get_db
@@ -156,67 +154,21 @@ def delete_session(session_id: str) -> None:
         if not row:
             raise HTTPException(status_code=404, detail="Session not found")
 
-        # Explicit cascade: jobs → documents → session_queries → session
-        # session_memory cascades automatically via ``ON DELETE CASCADE``
-        # on the FK (see app/models/schema.py Y-1); explicit DELETE here
-        # is redundant but defensive when the DB lacks cascade support.
+        # Explicit cascade: jobs → documents → session_queries → session.
+        # Defensive against DB engines that don't enforce FK cascades.
         conn.execute(
             "DELETE FROM jobs WHERE document_id IN (SELECT id FROM documents WHERE session_id = %s)",
             (session_id,),
         )
         conn.execute("DELETE FROM documents WHERE session_id = %s", (session_id,))
         conn.execute("DELETE FROM session_queries WHERE session_id = %s", (session_id,))
-        conn.execute("DELETE FROM session_memory WHERE session_id = %s", (session_id,))
         conn.execute("DELETE FROM sessions WHERE id = %s", (session_id,))
 
-
-# ── Phase Y-12: session memory privacy endpoints ─────────────────────────────
-# GET returns the full snapshot for user-visible inspection (so a user
-# can see what's stored about them).  DELETE lets them wipe it on demand
-# without deleting the whole session.  Neither endpoint reads across
-# sessions — Layer-1 session-scope isolation is the primary privacy
-# guarantee.
-
-@router.get("/{session_id}/memory")
-def get_session_memory(session_id: str) -> dict:
-    """Return the current memory snapshot for ``session_id``.
-
-    Shape:
-        {
-          "session_id": str,
-          "namespaces": {
-            <ns>: { "content": {...}, "version": int, "updated_at": str? }
-          }
-        }
-
-    Empty dict under ``namespaces`` when no memory has been written.
-    Does NOT verify the session exists — memory is session-scoped
-    and an empty result is the honest answer for an unknown id.
-    """
-    from app.agents import _memory  # noqa: PLC0415
-    snap = _memory.view(session_id)
-    return {
-        "session_id": session_id,
-        "namespaces": {
-            name: {
-                "content":    entry.content,
-                "version":    entry.version,
-                "updated_at": entry.updated_at_iso,
-            }
-            for name, entry in (snap.namespaces or {}).items()
-        },
-    }
-
-
-@router.delete("/{session_id}/memory", status_code=200)
-def clear_session_memory(session_id: str) -> dict:
-    """Wipe all memory namespaces for a session without deleting the
-    session itself.  Returns ``{"cleared": <n>}`` where n is the row
-    count removed.  Idempotent — calling on an empty session returns
-    ``{"cleared": 0}``."""
-    from app.agents import _memory  # noqa: PLC0415
-    n = _memory.clear(session_id)
-    return {"session_id": session_id, "cleared": int(n)}
+    # Memory tool storage lives outside Postgres — clean up the
+    # per-session directory so file leftovers don't accumulate.
+    from app.config import MEMORIES_DIR
+    from app.memory_tool import cleanup_session_memory
+    cleanup_session_memory(session_id, MEMORIES_DIR)
 
 
 # ── GET /sessions/{session_id}/documents ─────────────────────────────────────
@@ -245,7 +197,7 @@ def list_session_documents(session_id: str) -> SessionDocumentsResponse:
 # ── GET /sessions/{session_id}/starter-questions ─────────────────────────────
 
 from app.schemas.starter import StarterQuestionsResponse  # noqa: E402
-from app.services.starter_questions import generate_starter_questions  # noqa: E402
+from app.starter import generate_starter_questions  # noqa: E402
 
 
 @router.get(
@@ -292,7 +244,7 @@ import uuid  # noqa: E402
 
 from fastapi import UploadFile, File  # noqa: E402
 
-from app.services.storage import create_document_dirs, save_uploaded_pdf  # noqa: E402
+from app.storage import create_document_dirs, save_uploaded_pdf  # noqa: E402
 
 
 @router.post("/{session_id}/documents", response_model=DocumentResponse, status_code=201)
@@ -362,269 +314,6 @@ async def upload_session_document(
     )
 
 
-# ── GET /sessions/{session_id}/queries ───────────────────────────────────────
-
-from app.schemas.query import (  # noqa: E402
-    SessionQueryHistoryItem,
-    SessionQueryHistoryResponse,
-    SessionQueryRequest,
-    SessionQueryResponse,
-    QueryMatch,
-)
-
-
-@router.get("/{session_id}/queries", response_model=SessionQueryHistoryResponse)
-def list_session_queries(session_id: str) -> SessionQueryHistoryResponse:
-    """Return the query history for a session."""
-    with get_db() as conn:
-        session_row = conn.execute(
-            "SELECT id FROM sessions WHERE id = %s", (session_id,)
-        ).fetchone()
-        if not session_row:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        rows = conn.execute(
-            """
-            SELECT id, session_id, document_id, question, answer, status, created_at,
-                   confidence, pages_cited, sections_cited, has_diagrams,
-                   image_paths, context_truncated, artifact, matches,
-                   plan_json, verdict_json,
-                   tool_calls, evidence, skill_used, event_log
-            FROM session_queries
-            WHERE session_id = %s
-            ORDER BY created_at ASC
-            """,
-            (session_id,),
-        ).fetchall()
-
-    import json as _json  # noqa: PLC0415
-
-    def _parse_json(val, default):
-        if val is None:
-            return default
-        if isinstance(val, (list, dict)):
-            return val
-        try:
-            return _json.loads(val)
-        except Exception:
-            return default
-
-    return SessionQueryHistoryResponse(
-        session_id=session_id,
-        queries=[
-            SessionQueryHistoryItem(
-                query_id=str(r["id"]),
-                session_id=str(r["session_id"]),
-                document_id=str(r["document_id"]) if r["document_id"] else None,
-                question=r["question"],
-                answer=r["answer"] or "",
-                status=r["status"],
-                created_at=str(r["created_at"]),
-                confidence=r["confidence"] or "low",
-                pages_cited=_parse_json(r["pages_cited"], []),
-                sections_cited=_parse_json(r["sections_cited"], []),
-                has_diagrams=bool(r["has_diagrams"]),
-                image_paths=_parse_json(r["image_paths"], []),
-                context_truncated=bool(r["context_truncated"]),
-                artifact=_parse_json(r["artifact"], None),
-                matches=_parse_json(r["matches"], []),
-                # Phase Q — faithful trail for reload parity.
-                plan=_parse_json(r.get("plan_json"), None),
-                verdict=_parse_json(r.get("verdict_json"), None),
-                tool_calls=_parse_json(r.get("tool_calls"), None),
-                evidence=_parse_json(r.get("evidence"), None),
-                skill_used=r.get("skill_used"),
-                event_log=_parse_json(r.get("event_log"), None),
-            )
-            for r in rows
-        ],
-    )
-
-@router.post("/{session_id}/query_stream")
-async def orchestrator_stream_query(
-    session_id: str,
-    body: SessionQueryRequest,
-) -> _StreamingResponse:
-    """
-    Stream the orchestrator's FinalEvents (§2.2 + §8.1) to the browser as SSE.
-
-    Event format::
-
-        data: {"type": "plan", "payload": {...}}
-        data: {"type": "tool_start", "payload": {...}}
-        data: {"type": "verdict", "payload": {...}}
-        data: {"type": "done", "payload": {...}}
-
-    Clients consume this via the ``use-agent-stream`` hook.  The legacy
-    ``/query/stream`` endpoint + its hook were deleted in Phase 7.
-    """
-    import json as _json_s  # noqa: PLC0415
-
-    # ── Validate session + document ───────────────────────────────────────────
-    with get_db() as conn:
-        session_row = conn.execute(
-            "SELECT id FROM sessions WHERE id = %s", (session_id,)
-        ).fetchone()
-        if not session_row:
-            raise HTTPException(status_code=404, detail="Session not found")
-    question = body.question.strip()
-    if not question:
-        raise HTTPException(status_code=400, detail="Question must not be empty.")
-
-    # Phase Y-8 — document_ids may be empty when the session has a
-    # ``document_context.current_document_id`` from a prior turn; the
-    # orchestrator backfills from memory.  If memory is also empty the
-    # retrieval stage returns thin evidence and the verifier surfaces
-    # the real error through the normal event stream.
-    primary_doc_id = body.document_ids[0] if body.document_ids else None
-
-    async def event_stream():
-        # Run the orchestrator in a thread so the synchronous LLM / retrieval
-        # calls don't block the event loop.  The orchestrator produces all
-        # events at once today; Phase 6 will restructure it to yield
-        # incrementally.
-        try:
-            from app.agents import orchestrator as _orch
-            result = await _asyncio.to_thread(
-                _orch.run_turn,
-                question,
-                document_id=primary_doc_id,
-                session_id=session_id,
-            )
-        except Exception as exc:
-            _qlog.exception("Orchestrator raised inside SSE stream: %s", exc)
-            yield (
-                f"data: {_json_s.dumps({'type': 'error', 'payload': {'message': str(exc)}})}\n\n"
-            )
-            yield f"data: {_json_s.dumps({'type': 'done', 'payload': {}})}\n\n"
-            return
-
-        # Emit each FinalEvent in order.
-        for ev in result.events:
-            yield f"data: {_json_s.dumps(ev.to_dict(), default=str)}\n\n"
-            # Yield control briefly so the client can render between events.
-            await _asyncio.sleep(0)
-
-        # ── Persistence: stash the full snapshot on session_queries ──────────
-        try:
-            plan_json    = _json_s.dumps(result.plan.to_dict(), default=str)
-            verdict_json = _json_s.dumps(
-                result.verification.to_dict() if result.verification is not None else None,
-                default=str,
-            )
-            repro = result.reproducibility or {}
-            prompt_versions_json = _json_s.dumps(repro.get("prompts") or {}, default=str)
-            data_versions_json   = _json_s.dumps(repro.get("data") or {}, default=str)
-            answer_text = result.response.answer_text if result.response else ""
-            confidence  = result.response.confidence_band if result.response else "low"
-            pages_cited = sorted({c.page for c in (result.response.citations if result.response else [])})
-            sections_cited = sorted({
-                c.section for c in (result.response.citations if result.response else [])
-                if c.section
-            })
-            # Phase 4 of docs/web-refactor-plan.md: persist the typed
-            # artifact payload as-is (JSONB) instead of JSON-stringifying
-            # it inside ``content``.  Frontend ArtifactRouter dispatches
-            # on ``artifact_type`` and consumes the typed dict directly.
-            # Phase T: run through the canonical normaliser so persisted
-            # ``content`` matches the shape documented in docs/api.md
-            # §6.6 — str for flowchart/diagram/text, dict for
-            # calculator/configurator/card.  The pydantic ``Artifact``
-            # response model can then validate every reload without 500s.
-            artifact_payload = None
-            if result.response and result.response.artifact_payload is not None:
-                from app.schemas.artifact_normalise import normalise_artifact  # noqa: PLC0415
-                canonical = normalise_artifact(
-                    result.plan.output_type,
-                    result.response.artifact_payload,
-                )
-                if canonical is not None:
-                    artifact_payload = {
-                        "artifact_type": result.plan.output_type.value,
-                        "content":       canonical,
-                        "title":         f"{result.plan.intent.value.title()} — {result.plan.output_type.value}",
-                    }
-
-            # Phase Q: faithful trail for reload parity. Pair each
-            # `tool_start` with its matching `tool_end` so the hydrator
-            # can render ThinkingTrail rows identical to the live state.
-            from app.schemas.agent import EventType as _EventType  # noqa: PLC0415
-            tool_calls_list: list[dict] = []
-            _tool_ok: dict[str, bool] = {}
-            for _ev in result.events:
-                if _ev.type == _EventType.TOOL_END:
-                    _tool_ok[str(_ev.payload.get("tool", ""))] = bool(
-                        _ev.payload.get("ok", True)
-                    )
-            for _ev in result.events:
-                if _ev.type == _EventType.TOOL_START:
-                    _tool_name = str(_ev.payload.get("tool", ""))
-                    tool_calls_list.append({
-                        "tool":     _tool_name,
-                        "parallel": bool(_ev.payload.get("parallel", False)),
-                        "ok":       _tool_ok.get(_tool_name),
-                    })
-            tool_calls_json = _json_s.dumps(tool_calls_list)
-
-            evidence_json = _json_s.dumps(
-                result.evidence.to_dict() if result.evidence is not None else None,
-                default=str,
-            )
-
-            skill_used = (
-                result.response.skill_used if result.response and result.response.skill_used
-                else result.plan.skill
-            )
-
-            import os as _os  # noqa: PLC0415
-            event_log_value: str | None = None
-            if _os.environ.get("PROX_PERSIST_EVENT_LOG") == "1":
-                event_log_value = _json_s.dumps(
-                    [e.to_dict() for e in result.events], default=str
-                )
-
-            with get_db() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO session_queries
-                        (id, session_id, document_id, question, answer, status,
-                         confidence, pages_cited, sections_cited, has_diagrams,
-                         image_paths, context_truncated, artifact, matches,
-                         plan_json, verdict_json, prompt_versions_json, data_versions_json,
-                         agent_source,
-                         tool_calls, evidence, skill_used, event_log)
-                    VALUES
-                        (gen_random_uuid(), %s, %s, %s, %s, 'answered',
-                         %s, %s::jsonb, %s::jsonb, %s,
-                         %s::jsonb, %s, %s::jsonb, %s::jsonb,
-                         %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb,
-                         %s,
-                         %s::jsonb, %s::jsonb, %s, %s::jsonb)
-                    """,
-                    (
-                        session_id, primary_doc_id, question, answer_text,
-                        confidence,
-                        _json_s.dumps(pages_cited),
-                        _json_s.dumps(sections_cited),
-                        False,                                  # has_diagrams handled by artifact path
-                        _json_s.dumps([]),
-                        bool(result.evidence.was_truncated),
-                        _json_s.dumps(artifact_payload),
-                        _json_s.dumps([]),
-                        plan_json, verdict_json,
-                        prompt_versions_json, data_versions_json,
-                        # Phase R-3: error turns (responder fell back)
-                        # annotate the row so dashboards can count them
-                        # without a string-match against answer text.
-                        "orchestrator_error" if result.response is None else "orchestrator",
-                        tool_calls_json, evidence_json, skill_used, event_log_value,
-                    ),
-                )
-        except Exception as exc:
-            _qlog.error("Failed to persist orchestrator query: %s", exc)
-
-    return _StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+# Per-turn streaming (``POST /sessions/{id}/query_stream``) lives in
+# ``app/routers/query.py``. Query history (``GET /sessions/{id}/queries``)
+# lives in ``app/routers/history.py``. Both mount under the same prefix.

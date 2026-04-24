@@ -22,7 +22,7 @@ from app.schemas.failure_report import (
     FailureReportResponse,
     FailureReportUpdate,
 )
-from app.services import failure_reports as svc
+from app import failure_reports as svc
 
 router = APIRouter(prefix="/failure-reports", tags=["failure-reports"])
 logger = logging.getLogger(__name__)

@@ -133,24 +133,24 @@ def fake_db(monkeypatch):
     # Force a fresh import of the service so its top-level
     # ``from app.database import get_db`` binds to the new stub. Both
     # sys.modules and the attribute on the parent package must go: plain
-    # ``from app.services import failure_reports`` resolves via the parent's
+    # ``from app import failure_reports`` resolves via the parent's
     # attribute and would otherwise return the previous fixture's closure.
-    import app.services as _app_services
-    sys.modules.pop("app.services.failure_reports", None)
-    if hasattr(_app_services, "failure_reports"):
-        delattr(_app_services, "failure_reports")
+    import app as _app
+    sys.modules.pop("app.failure_reports", None)
+    if hasattr(_app, "failure_reports"):
+        delattr(_app, "failure_reports")
     try:
         yield tables
     finally:
-        sys.modules.pop("app.services.failure_reports", None)
-        if hasattr(_app_services, "failure_reports"):
-            delattr(_app_services, "failure_reports")
+        sys.modules.pop("app.failure_reports", None)
+        if hasattr(_app, "failure_reports"):
+            delattr(_app, "failure_reports")
 
 
 # ── Tests ───────────────────────────────────────────────────────────────────
 
 def test_create_persists_row(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
 
     row = svc.create(
         session_id="sess-1", question="Why 25%?",
@@ -164,25 +164,25 @@ def test_create_persists_row(fake_db):
 
 
 def test_create_rejects_empty_question(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
     with pytest.raises(ValueError):
         svc.create(session_id="s", question="   ", answer="a")
 
 
 def test_create_rejects_empty_answer(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
     with pytest.raises(ValueError):
         svc.create(session_id="s", question="q", answer="")
 
 
 def test_create_rejects_unknown_reason(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
     with pytest.raises(ValueError):
         svc.create(session_id="s", question="q", answer="a", reason_code="banana")
 
 
 def test_list_open_returns_recent_first(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
 
     svc.create(session_id="s", question="q1", answer="a1")
     svc.create(session_id="s", question="q2", answer="a2")
@@ -193,7 +193,7 @@ def test_list_open_returns_recent_first(fake_db):
 
 
 def test_list_open_honours_limit(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
 
     for i in range(5):
         svc.create(session_id="s", question=f"q{i}", answer="a")
@@ -202,7 +202,7 @@ def test_list_open_honours_limit(fake_db):
 
 
 def test_count_by_reason(fake_db):
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
 
     svc.create(session_id="s", question="q", answer="a", reason_code="wrong_value")
     svc.create(session_id="s", question="q", answer="a", reason_code="wrong_value")
@@ -215,7 +215,7 @@ def test_count_by_reason(fake_db):
 
 
 def test_valid_reasons_enum_has_expected_values():
-    from app.services import failure_reports as svc
+    from app import failure_reports as svc
     assert svc.VALID_REASONS == frozenset({
         "wrong_value", "missing_citation", "paraphrased_safety",
         "wrong_intent", "other",

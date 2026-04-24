@@ -1,4 +1,4 @@
-# Prox API reference
+# Industra AI API reference
 
 > **Three things to know before anything else:**
 >
@@ -37,7 +37,7 @@
 
 ## 1. Overview
 
-Prox is a multimodal RAG system for the Vulcan OmniPro 220 welder owner's manual. Users upload a PDF, the system runs a 5-phase ingestion pipeline (parse → structure → reconstruct → chunk → embed), and then queries flow through an agent orchestrator that plans, retrieves, drafts, verifies, and streams a citation-grounded answer — optionally with a typed interactive artifact (diagram, calculator, configurator, card).
+Industra AI is a multimodal RAG system for the Vulcan OmniPro 220 welder owner's manual. Users upload a PDF, the system runs a 5-phase ingestion pipeline (parse → structure → reconstruct → chunk → embed), and then each query runs through a single responder: hybrid retrieval → one Claude call → a streamed citation-grounded answer — optionally with a typed interactive artifact (diagram, calculator, configurator, card, table).
 
 ```
 ┌────────────┐   :3000                ┌──────────────┐
@@ -81,7 +81,7 @@ echo "document=$DID"
 # 4. Stream the 5-phase ingestion pipeline (SSE — Ctrl-C when you see pipeline_done)
 curl -N "http://localhost:8000/api/sessions/$SID/documents/$DID/process-stream"
 
-# 5. Ask a question (SSE — streams plan → evidence → tokens → artifact → verdict → done)
+# 5. Ask a question (SSE — streams plan → evidence → (token or artifact) → done)
 curl -N -X POST "http://localhost:8000/api/sessions/$SID/query_stream" \
      -H 'Content-Type: application/json' \
      -d "{\"question\":\"What is the duty cycle at 200A on 240V?\",\"document_ids\":[\"$DID\"],\"limit\":5}"
@@ -90,7 +90,7 @@ curl -N -X POST "http://localhost:8000/api/sessions/$SID/query_stream" \
 curl -s "http://localhost:8000/api/sessions/$SID/queries" | jq '.queries[-1].question'
 ```
 
-**Prefer a GUI?** Import `docs/postman/prox.postman_collection.json` + `.postman_environment.json`. The Sessions folder runs top-to-bottom with auto-chained IDs.
+**Prefer a GUI?** Import `docs/postman/industra-ai.postman_collection.json` + `.postman_environment.json`. The Sessions folder runs top-to-bottom with auto-chained IDs.
 
 **Troubleshooting (read-left-to-right):**
 
@@ -130,7 +130,7 @@ One boundary — the app is the single public surface.
 
 **Exempt path:** `/api/health` — liveness probe works without the key.
 
-There is **no** user-level login, no JWT, no refresh token. Prox is single-user today.
+There is **no** user-level login, no JWT, no refresh token. Industra AI is single-user today.
 
 ---
 
@@ -160,7 +160,7 @@ The payload is the object. **No wrapper.** Examples:
 { "error": { "code": "not_found", "message": "Session not found" } }
 ```
 
-Guaranteed by `app/utils/errors.py::register_error_handlers`. The app raises `HTTPException(detail=…)` internally; the handler rewraps it into the canonical envelope before the response is sent.
+Guaranteed by `app/middleware.py::register_error_handlers`. The app raises `HTTPException(detail=…)` internally; the handler rewraps it into the canonical envelope before the response is sent.
 
 ### Status codes you'll see
 
@@ -183,7 +183,7 @@ Guaranteed by `app/utils/errors.py::register_error_handlers`. The app raises `HT
 
 ### Naming + timestamps + IDs
 
-- **Wire format is `snake_case`** (Python convention). The frontend preserves `snake_case` internally — no `camelCase` mapping. See `docs/rfcs/frontend-naming.md` for the trade-off and the Phase F RFC that ratified it.
+- **Wire format is `snake_case`** (Python convention). The frontend preserves `snake_case` internally — no `camelCase` mapping. 
 - **Timestamps** are ISO 8601 UTC with `Z`, e.g. `"2026-04-17T15:01:24.309853Z"`.
 - **IDs** are UUID v4 strings. **Known quirk:** passing a non-UUID string (e.g. `"does-not-exist"`) currently returns `500 backend_error` instead of `404 not_found` because Postgres's UUID parser rejects it upstream of the handler. Use valid UUIDs or prepare for 500s.
 
@@ -294,20 +294,17 @@ Request body for `POST /api/sessions/:id/query_stream`.
 | `answer` | string | Final answer text with inline `[N]` markers |
 | `status` | `"answered"` | (Reserved for future states) |
 | `created_at` | ISO datetime string | |
-| `confidence` | `"high" \| "medium" \| "low"` | From verifier |
+| `confidence` | `"high" \| "medium" \| "low"` | From the responder |
 | `pages_cited` | `int[]` | Unique page numbers |
 | `sections_cited` | `string[]` | Unique section headings |
-| `has_diagrams` | bool | True when evidence included extracted diagrams |
+| `has_diagrams` | bool | Legacy — always false on current rows |
 | `image_paths` | `string[]` | `/assets/...` paths (resolve via §6.10) |
 | `context_truncated` | bool | True when retrieval had to drop chunks to fit the budget |
 | `artifact` | `Artifact` \| null | Typed artifact; see §6.6 |
-| `matches` | `QueryMatch[]` | Top-N retrieved chunks with provenance |
-| `plan` | `PlanEventPayload` \| null | The persisted planner output — intent, output_type, skill, tool_calls plan, confidence. `null` for pre-Phase-Q rows. |
-| `verdict` | `VerdictEventPayload` \| null | The persisted verifier verdict — action, grounded, safety_ok, reason, source. `null` for pre-Phase-Q rows. |
-| `tool_calls` | `ToolInvocation[]` \| null | Tools that actually fired on the turn, in dispatch order, with the `ok` flag from the matching `tool_end`. `null` for pre-Phase-Q rows. |
-| `evidence` | `EvidenceEventPayload` \| null | Retrieval summary — chunks, data_hits, was_truncated, pages, data_pages, tool_errors. `null` for pre-Phase-Q rows. |
-| `skill_used` | string \| null | Skill filename the responder rendered (e.g. `duty_cycle.md`). |
-| `event_log` | `AgentEvent[]` \| null | Verbatim live-stream event sequence. Optional — present when `PROX_PERSIST_EVENT_LOG=1` at write time; used by the frontend hydrator for byte-identical reload parity. |
+| `matches` | `QueryMatch[]` | Always empty on current rows — retained for legacy compat |
+| `skill_used` | string \| null | Skill filename the responder rendered (e.g. `default.md`). |
+| `event_log` | `AgentEvent[]` \| null | Verbatim live-stream event sequence. Present when `PROX_PERSIST_EVENT_LOG=1` at write time; used by the frontend hydrator for reload parity. |
+| `plan`, `verdict`, `tool_calls`, `evidence` | object \| null | Legacy columns retained for reload-parity with older persisted turns. Null on rows written by the current responder. |
 
 ### 6.6 `Artifact` (tagged union)
 
@@ -318,9 +315,8 @@ this shape**; see §6.6.1 for the normalisation contract.
 
 | Variant (`artifact_type`) | `content` type | `content` example |
 |---|---|---|
-| `diagram` *(deprecated — W-7)* | `string` (Mermaid source) | `"graph LR; A-->B"` |
-| `diagram_structural` *(W-7)* | `string` (Mermaid `graph` / `classDiagram` / `erDiagram` source) | `"graph LR; Feeder[Wire Feeder] -->|feeds| Torch[Gun]"` |
-| `diagram_spatial` *(W-7)* | `string` (inline SVG with `viewBox`, primitives, `<text>` labels; no `<script>` / external `href`) | `"<svg viewBox='0 0 400 300' xmlns='http://www.w3.org/2000/svg'><line x1='50' y1='250' x2='350' y2='250' stroke='black'/><text x='200' y='280'>Workpiece</text></svg>"` |
+| `diagram_structural` | `string` (Mermaid `graph` / `classDiagram` / `erDiagram` source) | `"graph LR; Feeder[Wire Feeder] -->|feeds| Torch[Gun]"` |
+| `diagram_spatial` | `string` (inline SVG with `viewBox`, primitives, `<text>` labels; no `<script>` / external `href`) | `"<svg viewBox='0 0 400 300' xmlns='http://www.w3.org/2000/svg'><line x1='50' y1='250' x2='350' y2='250' stroke='black'/><text x='200' y='280'>Workpiece</text></svg>"` |
 | `flowchart` | `string` (Mermaid source) | `"flowchart TD; A[Unbox]-->B[Power]"` |
 | `calculator` | `object` (`CalculatorArtifactPayload`) | `{"current_amps": 200, "duty_cycle_percent": 25}` |
 | `configurator` | `object` (`ConfiguratorArtifactPayload`) | `{"process": "MIG", "welding_current_amps": [120, 200]}` |
@@ -328,58 +324,45 @@ this shape**; see §6.6.1 for the normalisation contract.
 | `table` | `object` (`TableArtifactPayload`) — `{title?: string, columns: string[], rows: string[][]}` | `{"title": "MIG vs TIG vs Stick", "columns": ["Process", "Max A"], "rows": [["MIG", "220"], ["TIG", "175"], ["Stick", "175"]]}` |
 | `text` | `string` (markdown) | `"## Setup steps\n..."` |
 
-**Diagram-subtype contract (Phase W-7):**
+**Diagram-subtype contract:**
 
-- `diagram_structural` carries **topology only** — components + labeled relationships, expressed as Mermaid `graph LR|TD`, `classDiagram`, or `erDiagram`. No geometric coordinates. Grounded at "hard" tier (v3 Phase 4): every component label must appear in retrieval evidence.
-- `diagram_spatial` carries **geometry** — component positions, angles, distances, expressed as inline SVG. Must include an explicit `viewBox`, ≥ 1 `<text>` label, and ≥ 2 primitives (`<line>`, `<rect>`, `<circle>`, `<path>`). Sanitizer rejects `<script>`, `<foreignObject>`, external `href`, and any `on*` attribute. Grounded at "soft-with-constraints" tier: labels grounded, numeric values verbatim when evidence provides them.
-- `diagram` (legacy) is retained for one deprecation phase so older persisted rows rehydrate cleanly; the planner stops emitting it in W-8. New turns emit `diagram_structural` or `diagram_spatial`. Frontend router treats `diagram` as a synonym for `diagram_structural`.
+- `diagram_structural` carries **topology only** — components + labeled relationships, expressed as Mermaid `graph LR|TD`, `classDiagram`, or `erDiagram`. No geometric coordinates. Every component label must appear in retrieval evidence.
+- `diagram_spatial` carries **geometry** — component positions, angles, distances, expressed as inline SVG. Must include an explicit `viewBox`, ≥ 1 `<text>` label, and ≥ 2 primitives (`<line>`, `<rect>`, `<circle>`, `<path>`). The frontend sanitizer rejects `<script>`, `<foreignObject>`, external `href`, and any `on*` attribute. Labels must be grounded in evidence; numeric values verbatim when evidence provides them.
 
-**Phase Z — task-specific diagram fields (all optional):**
+**Table invariants:**
 
-Diagram artifacts (`flowchart`, `diagram`, `diagram_structural`, `diagram_spatial`) may carry two extra fields when the responder built a `DiagramSpec` from a task-specific skill (`diagram_connection.md`, `diagram_setup.md`, `diagram_technique.md`):
-
-| Field | Type | Populated when | Renders as |
-|---|---|---|---|
-| `degraded` | `boolean` | Spec confidence landed in `[0.4, 0.7)` | Amber "Low-confidence diagram" chip in the artifact header |
-| `spec_summary` | `{title: string, items: string[]}` | Any task-specific skill built a spec | Rung-2 caption fallback when the normal renderer can't parse the Mermaid/SVG source |
-
-`spec_summary.items[]` is capped at 12 entries. The frontend (`ArtifactRouter` → `MermaidArtifact` / `SvgDiagramRenderer`) surfaces `degraded` as a badge and uses `spec_summary` to populate the `CaptionFallback` component. Both fields are absent on pre-Z artifacts and on generic diagram turns, so rehydration stays bit-identical.
-
-**Table invariants (Phase U):**
-
-- Every `rows[i]` has exactly `len(columns)` cells.  Misaligned rows
+- Every `rows[i]` has exactly `len(columns)` cells. Misaligned rows
   are dropped by the normaliser (logged as
   `[prox:error] code=artifact_shape_mismatch reason=table_row_width`).
-- Cells are plain strings.  Numbers / None are coerced by the
-  normaliser (`None → ""`, `n → str(n)`).  No markdown, no links in
-  v1.
-- Directive recommends 2–6 columns and 2–8 rows for readability.
+- Cells are plain strings. Numbers / None are coerced by the
+  normaliser (`None → ""`, `n → str(n)`). No markdown, no links.
+- Recommended 2–6 columns and 2–8 rows for readability.
 
 Full field-level rendering guide lives in §9.
 
-### 6.6.1 Normalisation (Phase T)
+### 6.6.1 Normalisation
 
 The responder's tool-use contract says `artifact_payload` is an `object`
 (or `null`), so Claude emits dict-shaped payloads for every artifact
-variant — including the string-shape ones (`flowchart`, `diagram`,
-`text`).  For those three variants Claude may return `{"content":
-"<source>"}`, `{"mermaid": "<source>"}`, or `{"source": "<source>"}`.
+variant — including the string-shape ones (`flowchart`, `diagram_*`,
+`text`). For those variants Claude may return `{"content": "<source>"}`,
+`{"mermaid": "<source>"}`, or `{"source": "<source>"}`.
 
-The **orchestrator normalises to the canonical shape above before**:
+The **responder normalises to the canonical shape above before**:
 
 1. emitting `EventType.ARTIFACT` on the SSE stream, and
 2. persisting the row into `session_queries.artifact`.
 
-Consumers (frontend `MermaidArtifact`, history hydrator, pydantic
-`Artifact` response schema) therefore only ever see the canonical
-shape.  The normaliser accepts the fallback wrapping keys as a safety
-net but emits a `[prox:error] code=artifact_shape_mismatch` line when
-it has to unwrap — dashboards count those to catch prompt drift early.
+Consumers (frontend renderers, history hydrator, Pydantic `Artifact`
+response schema) therefore only ever see the canonical shape. The
+normaliser accepts the fallback wrapping keys as a safety net but emits
+a `[prox:error] code=artifact_shape_mismatch` line when it has to
+unwrap — dashboards count those to catch prompt drift early.
 
 When a writer receives something it can't unwrap (e.g. `content = 42`
 on a `flowchart` turn), the normaliser returns the empty canonical
 value (`""` for string variants, `{}` for dict variants) and logs the
-mismatch.  The turn still delivers; it just renders as empty.
+mismatch. The turn still delivers; it just renders as empty.
 
 ### 6.7 `Citation`
 
@@ -393,12 +376,15 @@ mismatch.  The turn still delivers; it just renders as empty.
 
 ### 6.8 `AgentEvent` (discriminated union over SSE)
 
-*Source: `web/lib/events.ts::AgentEventTypeSchema`.* Twelve types — full payloads and state transitions in §8.
+*Source: `web/lib/events.ts::AgentEventTypeSchema`.* Six types — full payloads and state transitions in §8.
 
 ```
-plan | tool_start | tool_end | evidence | token |
-artifact | clarification | verdict | redo | block | done | error
+plan | evidence | token | artifact | done | error
 ```
+
+The frontend reducer may still encounter other event names from older
+persisted rows (`tool_start`, `tool_end`, `verdict`, `redo`, `block`,
+`clarification`, `downgrade`); they are ignored.
 
 ### 6.9 `FailureReport`
 
@@ -430,7 +416,7 @@ Full code registry in §13.
 
 ## 7. Endpoints
 
-Grouped into the same 7 folders as `docs/postman/prox.postman_collection.json`. Every entry carries: path → description → params → response → errors → curl → frontend caller.
+Grouped into the same 7 folders as `docs/postman/industra-ai.postman_collection.json`. Every entry carries: path → description → params → response → errors → curl → frontend caller.
 
 ### 7.1 Health
 
@@ -466,7 +452,7 @@ curl -s http://localhost:8000/api/health | jq .
 
 ---
 
-### 7.2 Sessions (11 endpoints)
+### 7.2 Sessions (9 endpoints)
 
 #### `GET /api/sessions?limit=N`
 
@@ -541,7 +527,7 @@ Full conversation history for a session, oldest → newest.
 
 #### `POST /api/sessions/:id/query_stream` **(SSE)**
 
-The agent orchestrator streaming endpoint. See §8 for full event catalogue.
+The responder streaming endpoint. See §8 for full event catalogue.
 
 - **Body:** `SessionQueryRequest` — `{ question, document_ids, limit? }`.
 - **Headers:** `Accept: text/event-stream`, `Content-Type: application/json`.
@@ -560,38 +546,13 @@ The agent orchestrator streaming endpoint. See §8 for full event catalogue.
 
 - **Called by:** `hooks/use-agent-stream.ts`.
 
-#### `GET /api/sessions/:id/memory` (Phase Y)
-
-Returns the current session-memory snapshot. Shape:
-
-```json
-{
-  "session_id": "...",
-  "namespaces": {
-    "session_state":    { "content": { ... }, "version": 3, "updated_at": "2026-04-19T..." },
-    "document_context": { "content": { ... }, "version": 1, "updated_at": "..." },
-    "user_context":     { "content": { ... }, "version": 2, "updated_at": "..." }
-  }
-}
-```
-
-- **Response 200:** Snapshot (empty `namespaces: {}` when nothing is stored — no 404). Does not assert session existence; memory is session-scoped and an empty snapshot is the honest "nothing here" answer.
-- **Privacy:** user-visible inspection of what the agent has remembered. Pairs with the DELETE endpoint so users can wipe without dropping the session.
-
-#### `DELETE /api/sessions/:id/memory` (Phase Y)
-
-Wipe every namespace for a session without deleting the session itself. Idempotent.
-
-- **Response 200:** `{ "session_id": "...", "cleared": <int> }`. Calling on an empty session returns `cleared: 0` — no 404.
-- **Cascade:** `DELETE /api/sessions/:id` already drops memory rows via the session FK `ON DELETE CASCADE` (plus a defensive explicit `DELETE FROM session_memory`). This endpoint is the targeted wipe.
-
 ---
 
 ### 7.3 Documents (8 endpoints)
 
 All `/documents/:id/*` are served by the app.
 
-The five phase triggers (`process`, `structure`, `reconstruct`, `chunk`, `embed`) are driven by the pipeline orchestrator inside the app — not directly by the frontend. They remain part of the public contract but are usually invoked indirectly through `process-stream`.
+The five phase triggers (`process`, `structure`, `reconstruct`, `chunk`, `embed`) are driven by the pipeline router's async dispatcher inside the app — not directly by the frontend. They remain part of the public contract but are usually invoked indirectly through `process-stream`.
 
 #### `GET /api/documents/:id`
 
@@ -690,7 +651,7 @@ Live progress for a single job.
   - `{"event":"error","message":"..."}` — terminal on failure
   - `: heartbeat\n\n` — every few seconds to keep the connection alive
 - **Curl:** `curl -N http://localhost:8000/api/jobs/$JID/stream`
-- **Called by:** (no live UI caller — used indirectly by `process-stream` via the pipeline orchestrator's job polling).
+- **Called by:** (no live UI caller — used indirectly by `process-stream` via the pipeline dispatcher's job polling).
 
 ---
 
@@ -799,28 +760,23 @@ Note the framing difference — `query_stream` uses the discriminator *inside* `
 
 ### 8.2 Agent event catalogue (`query_stream`)
 
-All events are `{"type": "<one of the 12>", "payload": {...}}`.
+All events are `{"type": "<one of the 6>", "payload": {...}}`.
 
 | `type` | Payload (key fields) | What it means |
 |---|---|---|
-| `plan` | `intent`, `output_type`, `skill`, `confidence`, `tool_calls`, `query_expansions`, `needs_clarification`, `clarification_question?`, `cautious_mode` | Planner chose an intent + output type + skill |
-| `tool_start` | `tool`, `parallel` | A retrieval / data tool is about to run |
-| `tool_end` | `tool`, `ok`, `error?` | Tool returned (ok) or failed (with error) |
-| `evidence` | `chunks`, `pages`, `data_hits`, `data_pages`, `tool_errors`, `was_truncated` | Retrieval results consolidated |
-| `token` | `chunk` (string, optional); `answer_text` (string, optional, summary variant); `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact`, `skill_used` (all optional, summary variant) | Two variants. **Streaming variant**: `chunk` carries one delta to concatenate. **Summary variant**: the single end-of-turn emission for no-artifact responses — `answer_text` is the finalised body, `chunk` is absent. Clients must accept both. |
-| `artifact` | `answer_text` (string), `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact`, `skill_used`, `artifact` (see §9) | Typed artifact produced alongside the text. `answer_text` carries the prose body so clients don't need a reload round-trip. |
-| `clarification` | `intent`, `reason`, `question` | Planner needs a follow-up; stream ends here |
-| `verdict` | `action` (`accept` \| `redo` \| `clarify` \| `block`), `grounded`, `safety_ok`, `reason`, `source`, `latency_ms`, `missing_safety_notes`, `ungrounded_spans` | Verifier's decision after the draft |
-| `redo` | `reason` | Verifier rejected the draft; new attempt follows (verdict + tokens re-emitted) |
-| `block` | same as `verdict` (action=block) | Terminal block — answer withheld, confidence=low |
-| `done` | `{}` | Normal termination |
-| `error` | `message` (string), `retryable` (bool, optional), `code` (string, optional), `reason` (string, optional) | Pre-stream/inline error; client should surface & stop. Phase R-3: the orchestrator emits this with `code="llm_unavailable"` + `reason` ∈ {`responder_unavailable`, `responder_max_tokens`, `responder_api_error`, `responder_no_tool_use`} when the responder's LLM call fails twice — replaces the silent canned-paragraph fallback that used to land as a verdict.accept answer. Frontend renders `ErrorBlock` + Retry. |
+| `plan` | `intent`, `output_type`, `skill`, `confidence`, `source`, `tool_calls` (always `[]`), `query_expansions` (always `[]`), `needs_clarification` (always `false`), `cautious_mode` (always `false`) | Minimal metadata for the turn. Carried for frontend reducer back-compat; values are placeholders since planning is inline in the responder. |
+| `evidence` | `chunks` (int), `pages` (int[]), `was_truncated` (bool) | Retrieval finished. |
+| `token` | `answer_text`, `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact` (`false`), `skill_used` | Terminal event on text turns. `answer_text` is the complete body. |
+| `artifact` | `answer_text`, `confidence_band`, `pages_cited`, `citations`, `unresolved`, `has_artifact` (`true`), `skill_used`, `artifact` (see §9) | Terminal event on artifact turns. |
+| `done` | `budget` (optional) | Normal termination. |
+| `error` | `message` (string), `code` (optional), `reason` (optional), `retryable` (optional) | Pre-stream or inline error. `code="llm_unavailable"` + `reason="responder_unavailable"` when the Claude call failed. Frontend renders `ErrorBlock` + Retry. |
 
-**Terminal rule:** the stream is done after `done`, `error`, `block`, or `clarification`. The server does not send anything after.
+**Terminal rule:** the stream is done after `done` or `error`.
 
-**Intent enum** (`plan.intent`): `troubleshooting | setup | specs | duty_cycle | safety | image_explain | general`.
+**Skill** (`plan.skill`): `default.md` | `safety.md` | `diagram.md`.
 
-**OutputType enum** (`plan.output_type`): `text | flowchart | diagram | calculator | configurator | card | clarification`.
+**Artifact types** (`artifact.artifact_type` — driven by Claude's
+tool_use choice): `text | flowchart | diagram_structural | diagram_spatial | calculator | configurator | card | table`.
 
 ### 8.3 Consuming the stream — `fetch` + `ReadableStream`
 
@@ -872,7 +828,7 @@ curl -N -X POST \
 
 ### 8.6 Disconnect & retry
 
-- **Server-side:** the pipeline orchestrator checks `request.is_disconnected()` between polls and stops early when the client goes away. The agent orchestrator completes its current turn regardless (it's synchronous today).
+- **Server-side:** the pipeline dispatcher checks `request.is_disconnected()` between polls and stops early when the client goes away. The responder completes its current turn regardless (it's synchronous today).
 - **Client-side:** `query_stream` turns are **not idempotent** — re-POSTing produces a fresh turn, not a resume. Drop the partial and let the user retry.
 - **Heartbeats:** `/api/jobs/:id/stream` emits `: heartbeat\n\n` every few seconds; the other two rely on frequent events.
 
@@ -885,11 +841,11 @@ SSE is fragile through proxies. What we rely on:
 
 If you add another hop (nginx, load balancer), you **must** disable response buffering at that layer. Symptoms of buffering: frames arrive in bursts of seconds, or not at all until the stream ends.
 
-### 8.8 Event-order contract (Phase V)
+### 8.8 Event-order contract
 
 The frontend reducer (`web/store/conversation-reducer.ts`) and the
 `AnswerBlock` status machine depend on event order, not just on per-event
-shape. The orchestrator pins the following partial order on every turn;
+shape. The responder pins the following partial order on every turn;
 a refactor that breaks it must update both this section and
 `tests/agents/test_event_order_contract.py` (which is the executable
 contract).
@@ -897,33 +853,25 @@ contract).
 **Happy path** — grounded answer with an artifact:
 
 ```
-PLAN → TOOL_START* → TOOL_END* → EVIDENCE → [TOKEN(stage=reasoning)?] → VERDICT → ARTIFACT → DONE
+PLAN → EVIDENCE → ARTIFACT → DONE
 ```
 
 **Variants:**
 
-| Branch | Sequence (after EVIDENCE) |
+| Branch | Sequence |
 | --- | --- |
-| Plain text answer | `[TOKEN(stage=reasoning)?] → VERDICT → TOKEN → DONE` |
-| Reasoning skipped | identical with the bracketed event omitted (Plan's `requires_reasoning=false`) |
-| Verifier REDO     | `… → VERDICT(redo) → REDO → VERDICT → ARTIFACT/TOKEN → DONE` |
-| Verifier BLOCK    | `… → VERDICT(block) → BLOCK → ARTIFACT/TOKEN → DONE` |
-| Thin evidence     | `… → CLARIFICATION → DONE` (no VERDICT, no answer event) |
-| Planner clarify   | `PLAN → CLARIFICATION → DONE` (retrieval + verifier skipped) |
-| Responder failure | `… → ERROR → DONE` (no VERDICT, no answer event) |
+| Plain text answer | `PLAN → EVIDENCE → TOKEN → DONE` |
+| Artifact answer   | `PLAN → EVIDENCE → ARTIFACT → DONE` |
+| No document       | `PLAN → ERROR → DONE` |
+| Retrieval failure | `PLAN → ERROR → DONE` |
+| Responder failure | `PLAN → EVIDENCE → ERROR → DONE` |
 
-**Invariants enforced by the test:**
+**Invariants enforced by the test suite:**
 
 1. `PLAN` is always first.
 2. `DONE` is always last.
-3. `TOOL_START` / `TOOL_END` events fall strictly between `PLAN` and `EVIDENCE`.
-4. The reasoning `TOKEN` (`payload.stage="reasoning"`) — when present — falls strictly between `EVIDENCE` and the final `VERDICT`/`TOKEN`/`ARTIFACT`.
-5. `DONE.payload.budget.stages[]` always contains entries for `planner`, `retrieval`, and `verifier` on the happy path (per-stage timings used by ThinkingTrail).
-
-The reasoning `TOKEN` is the only non-final `TOKEN` event the reducer
-needs to handle; it is routed to a dedicated `reasoning` part instead of
-the answer body so the thinking trace doesn't bleed into the prose
-shown to the user.
+3. A successful turn emits exactly one of `TOKEN` or `ARTIFACT` (never both).
+4. `ERROR` is followed immediately by `DONE`.
 
 ---
 
@@ -950,7 +898,7 @@ switch (artifact.artifact_type) {
 ### 9.2 Variant — `diagram`
 
 - **`content`**: a string containing Mermaid source (`flowchart TD`, `graph LR`, etc.).
-- **Renderer**: `mermaid.render()` — see `components/artifacts/ReactArtifact.tsx` (legacy) or the surviving Mermaid renderer post-Phase-4.
+- **Renderer**: `mermaid.render()` — see `components/artifacts/ReactArtifact.tsx` (legacy) or the surviving Mermaid renderer.
 - **Example payload:**
 
   ```json
@@ -992,7 +940,7 @@ Identical wire shape to `diagram`; kept separate so renderers can apply branchin
 - **`artifact: null`** — no artifact for this turn; render answer only.
 - **`content` empty string for Mermaid variants** — treat as no artifact; don't try to render an empty diagram.
 - **Unknown `artifact_type`** — log to the thinking trail, fall back to a text rendering of `JSON.stringify(content)`. Don't throw.
-- **Legacy string-content for typed variants** — pre-Phase-4 rows persisted `calculator`/`configurator`/`card` as JSON-stringified strings. `web/store/history-hydrate.ts::parseMaybeJson` parses both shapes; follow its pattern when rehydrating elsewhere.
+- **Legacy string-content for typed variants** — older rows persisted `calculator`/`configurator`/`card` as JSON-stringified strings. `web/store/history-hydrate.ts::parseMaybeJson` parses both shapes; follow its pattern when rehydrating elsewhere.
 
 ### 9.9 Interaction with citations
 
@@ -1129,7 +1077,7 @@ There are no `page`/`offset` parameters, no `Link` headers, no `meta` envelope. 
 |---|---|---|
 | Upload file size | ≤ 50 MB | App `sessions.py::upload_session_document` + frontend `InputBar.MAX_UPLOAD_BYTES` |
 | Upload MIME | `application/pdf`, `text/plain`, `text/markdown` | App + frontend `ACCEPTED_MIME_TYPES` |
-| `question` (query) | non-empty after `.strip()` | `app/routers/sessions.py::orchestrator_stream_query` |
+| `question` (query) | non-empty after `.strip()` | `app/routers/query.py::stream_session_query` |
 | `document_ids` (query) | non-empty list | Same |
 | `session_id` / `document_id` / `job_id` | UUID v4 string | Postgres (hard — invalid formats leak as 500) |
 | `reason_code` (failure report) | one of the 5 enum values or null | `FailureReportCreate` Pydantic model |
@@ -1142,7 +1090,7 @@ Pre-validate in the frontend where it's cheap; the backend enforces the same rul
 
 ## 13. Error cases
 
-Every 4xx/5xx passes through `app/utils/errors.py::register_error_handlers` and arrives as `{"error": {"code": "...", "message": "..."}}`.
+Every 4xx/5xx passes through `app/middleware.py::register_error_handlers` and arrives as `{"error": {"code": "...", "message": "..."}}`.
 
 | `error.code` | HTTP | Trigger |
 |---|---|---|
@@ -1164,7 +1112,46 @@ Every 4xx/5xx passes through `app/utils/errors.py::register_error_handlers` and 
 
 - **Invalid UUIDs return `500 backend_error`** rather than `404 not_found`. Postgres rejects the UUID parse upstream of the handler. Separate ticket.
 - **Pipeline `pipeline_error` events** carry backend exception messages in `error` — OK for dev, but consider sanitising for prod.
-- **`GET /jobs/:id` returns `"id": null`** in the response body (other fields populate correctly). Handler field mapping bug — surfaced by end-to-end test 2026-04-17. The job does exist; the `id` field is just null on the way out. Clients should pass through the id they already have rather than read it from the response.
+- **`GET /jobs/:id` returns `"id": null`** in the response body (other fields populate correctly). Handler field mapping bug; the job does exist. Clients should pass through the id they already have rather than read it from the response.
+
+### 13.1 SSE `error` event codes
+
+The `query_stream` SSE channel can emit an `error` event mid-stream when the responder can't satisfy the turn. The shape is:
+
+```json
+{
+  "type": "error",
+  "payload": {
+    "code":      "diagram_generation_failed",
+    "reason":    "payload_missing",
+    "message":   "Couldn't render the requested artifact. Try rephrasing or retry.",
+    "retryable": true,
+    "intent":    "diagram",
+    "expected_output_type": "diagram_spatial"
+  }
+}
+```
+
+Frontend clients dispatch on `code` to render a toast / inline notice; `reason` is for telemetry only (don't branch UX on it). Every error event is followed by a `done` event, so the stream always terminates cleanly.
+
+| `code` | `reason` values | Trigger | `retryable` |
+|---|---|---|---|
+| `no_document` | `no_document_id` | Request omitted `document_ids` and the session has no attached document. | `false` |
+| `no_document` | `document_not_embedded` | Document exists but ingestion hasn't finished (`status != "embedded"`). | `true` |
+| `retrieve_failed` | `retrieve_exception` | Hybrid retrieval raised (Weaviate / Postgres / BGE-M3 blip). | `true` |
+| `diagram_generation_failed` | `payload_missing` | Diagram intent but Claude omitted `artifact_payload` entirely (max-tokens truncation — see `generate_diagram.md` skill cap + responder widen-retry). | `true` |
+| `diagram_generation_failed` | `artifact_type_text_for_nontext_intent` | Diagram intent but Claude returned `artifact_type: "text"` instead of SVG. | `true` |
+| `diagram_generation_failed` | `payload_empty_dict` / `payload_empty_string` | Payload structurally empty. | `true` |
+| `diagram_generation_failed` | `normalise_returned_empty` | Normaliser rejected the shape (unrecognised wrapper key, malformed SVG). | `true` |
+| `diagram_generation_failed` | `svg_malformed_unrecoverable` | `SVG_NORMALISER_ENABLED` is on: both the initial SVG and the XML-escape-hint retry failed tiered repair (preprocess → strict XML → HTML-lenient fallback). Indicates sustained model drift; tighten the skill prompt if the rate climbs. | `true` |
+| `flowchart_generation_failed` | `mermaid_malformed_unrecoverable` | `MERMAID_NORMALISER_ENABLED` is on: both the initial Mermaid and the apostrophe-rewrite-hint retry failed tiered repair (preprocess → header → label sanitise → structural gate). Same drift class as `svg_malformed_unrecoverable` but for the flowchart pipeline. | `true` |
+| `flowchart_generation_failed` | `normalise_returned_empty` | Mermaid normaliser rejected the shape (unrecognised declaration, structurally empty body, no edges). | `true` |
+| `artifact_empty_after_normalise` | same as above | Non-text, non-diagram intent with an empty artifact after normalisation. Reserved for future non-text intents. | `true` |
+| `llm_unavailable` | `responder_unavailable` | Both primary Claude attempts and the no-memory + templated fallbacks returned `None`. Functionally unreachable today; kept as defence-in-depth. | `true` |
+
+**No-hits is NOT an error.** When retrieval returns zero chunks the stream emits a normal `token` event with a templated "couldn't find this in the document" answer and `confidence_band: "low"`. Clients render it as any other answer.
+
+**Startup-time errors** (missing skill files, missing frontmatter) are surfaced by the skill-registry startup check — the FastAPI process refuses to start rather than serve traffic with a silently-degraded pipeline. Ops sees `SkillRegistryError: skill registry check failed — missing or unparseable: [...]` in the app's startup log.
 
 ---
 
@@ -1229,7 +1216,7 @@ Reverse index: "which file in `web/` talks to this endpoint?" Update this table 
 
 **Rows with `—`** in "hook" but a populated "wrapper" column are called imperatively from components (not via SWR).
 
-**Pipeline-triggered-only rows** have no frontend caller by design — the frontend hits `process-stream` once, and the pipeline orchestrator inside the app hits the five `/documents/:id/<phase>` endpoints in sequence.
+**Pipeline-triggered-only rows** have no frontend caller by design — the frontend hits `process-stream` once, and the pipeline dispatcher inside the app hits the five `/documents/:id/<phase>` endpoints in sequence.
 
 ---
 
@@ -1252,7 +1239,7 @@ Checklist of the extras commonly missed, with pointers to where each lives:
 
 | Item | Where |
 |---|---|
-| Sample Postman collection | `docs/postman/prox.postman_collection.json` + Quick Start §2 |
+| Sample Postman collection | `docs/postman/industra-ai.postman_collection.json` + Quick Start §2 |
 | Curl examples | §7 (one per endpoint), §2, §8.5 |
 | SSE code patterns | §8 + `web/hooks/use-agent-stream.ts`, `use-pipeline-stream.ts` |
 | Artifact rendering patterns | §9 + `web/components/artifacts/ArtifactRouter.tsx` |
@@ -1278,4 +1265,4 @@ When a PR adds, changes, or removes an endpoint, the author must update **§7** 
 
 ---
 
-*End of API reference. Last updated alongside the gateway → single-app merge (2026-04-21). When this page drifts, the Postman collection is the running proof of the current contract — compare against `docs/postman/prox.postman_collection.json`.*
+*End of API reference. When this page drifts, the Postman collection is the running proof of the current contract — compare against `docs/postman/industra-ai.postman_collection.json`.*

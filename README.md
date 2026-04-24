@@ -1,92 +1,188 @@
-# Prox Founding Engineer Challenge
+# Industra AI
 
-<img src="docs/images/product.webp" alt="Vulcan OmniPro 220" width="400" /> <img src="docs/images/product-inside.webp" alt="Vulcan OmniPro 220 — inside panel" width="400" />
+Multimodal RAG agent for the [Vulcan OmniPro 220](https://www.harborfreight.com/omnipro-220-industrial-multiprocess-welder-with-120240v-input-57812.html) welder owner's manual. Ask any question; get a cited answer, a diagram, a calculator, or a decision tree — whichever the question deserves.
 
-## The Product
+## What it does
 
-The [Vulcan OmniPro 220](https://www.harborfreight.com/omnipro-220-industrial-multiprocess-welder-with-120240v-input-57812.html) is a multiprocess welding system sold by Harbor Freight. It supports four welding processes (MIG, Flux-Cored, TIG, and Stick), runs on both 120V and 240V input, and has an LCD-based synergic control system.
+- **Citation-grounded answers** — every claim links to the manual page (e.g. *"duty cycle at 200 A on 240 V is 25% — page 18"*).
+- **Typed artifacts** — hand-drawn SVG diagrams, Mermaid flowcharts, interactive calculators, multi-input configurators, spec tables.
+- **Per-session memory** — *"I have the 240V model, prefer compact answers"* is remembered across follow-up turns (via Anthropic's official Memory tool).
+- **Three-layer fallback** — every query returns *something*, even when the model + memory loop both fail.
 
-Its owner's manual is 48 pages of dense technical content. Duty cycle matrices across multiple voltages and amperages, polarity setup procedures that differ per welding process, wire feed mechanisms with specific tensioner calibrations, wiring schematics, troubleshooting matrices, weld diagnosis diagrams, and a full parts list.
+## Quickstart
 
-This is exactly the kind of product Prox exists for. Nobody knows how to use this machine straight out of the box but has time to read 48 page manual, but a complicated machine needs expert-level support.
-
-Additional video: https://www.youtube.com/watch?v=kxGDoGcnhBw
-
-## Your Job
-
-Build a multimodal reasoning agent for the Vulcan OmniPro 220 using the Claude Agent SDK. The agent must be able to answer deep technical questions about this product accurately, helpfully, and not just in text.
-
-The manuals are in the `files/` directory.
-
-**There is no limit to how far you can go.** You can integrate voice. You can build a full interactive experience. Sky is the limit. The more ambitious and polished, the better.
-
-## What We're Testing
-
-### 1. Deep Technical Accuracy
-
-Your agent needs to answer questions like these correctly:
-
-- "What's the duty cycle for MIG welding at 200A on 240V?"
-- "I'm getting porosity in my flux-cored welds. What should I check?"
-- "What polarity setup do I need for TIG welding? Which socket does the ground clamp go in?"
-
-We will test with questions that require cross-referencing multiple manual sections, understanding visual content (diagrams, schematics, charts), and handling ambiguous questions that need clarification from the user.
-
-### 2. Multimodal Responses
-
-This is the most important part. Your agent must not be text-only.
-
-- If someone asks about polarity setup, the agent should draw or show a diagram of which cable goes in which socket, not just describe it.
-- If the answer relates to a specific image in the manual (the wire feed mechanism, the front panel controls, the weld diagnosis examples), the agent should surface that image.
-- If a question is complex enough, the agent should generate interactive content: a duty cycle calculator, a troubleshooting flowchart, a settings configurator that takes process + material + thickness and outputs recommended wire speed and voltage.
-
-When something is too cognitively hard to explain in words, the agent should draw it. Real-time diagrams, interactive schematics, visual walkthroughs generated through code.
-
-For your agent to handle these responses well you need to reverse engineer Claude artifacts. Here are two places where you can start:
-- https://claude.ai/artifacts (see how Claude renders interactive artifacts in chat)
-- https://www.reidbarber.com/blog/reverse-engineering-claude-artifacts
-
-### 3. Tone and Helpfulness
-
-Imagine your user just bought this welder and is standing in their garage trying to set it up. They're not an idiot, but they're not a professional welder either.
-
-### 4. Knowledge Extraction Quality
-
-The manual has a mix of text, tables, labeled diagrams, schematics, and decision matrices. Some critical information exists only in images (the welding process selection chart, the weld diagnosis photos, the wiring schematic). We want to see that your agent understands and presents the visual content, not just the text.
-
-## Tech Requirements
-
-- Use the [Anthropic Claude Agent SDK](https://docs.anthropic.com) as the foundation for your agent.
-- The project must run locally with a single API key provided via `.env`.
-- You are responsible for your own API costs during development.
-
-## How to Present Your Work
-
-**This matters.** Your submission is not just the code — it's how you present it.
-
-- **Build a frontend.** The best way for us to evaluate your agent is if it has a clean, simple UI we can run immediately. This is realistically the only way to properly demo an agent like this.
-- **Hosting is a plus.** If you host it somewhere we can access without cloning, that's a strong signal. Not required, but it removes friction and shows initiative.
-- **Write a clear README.** Explain how your agent works, what design decisions you made, how knowledge is extracted and represented, and how to run it. Your documentation will be evaluated — we want to see how you think and communicate, not just how you code.
-- **Video walkthrough is a huge plus.** Record yourself demoing the agent and explaining your approach. Walk through the hard questions, show how it handles multimodal responses, explain your architecture. This gives us a much richer picture of your work than code alone.
-
-We should be running your agent within 2 minutes of cloning your repo:
+Two minutes from clone to chat.
 
 ```bash
 git clone <your-fork>
-cd <your-fork>
-cp .env.example .env   # we plug in our own Anthropic API key
-# your install command (npm install, uv install, etc.)
-# your run command (npm run dev, python app.py, etc.)
+cd prox-challenge
+
+# 1. Set your Anthropic key
+cp .env.example .env
+# then edit .env: paste ANTHROPIC_API_KEY=sk-ant-...
+
+# 2. Start Postgres + Redis + Weaviate
+docker compose up -d
+
+# 3. Backend (FastAPI on :8000)
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
+
+# 4. Frontend (Next.js on :3000) — in a second terminal
+cd web && npm install && npm run dev
 ```
 
-If it takes longer than that to set up, that's a problem.
+Open [http://localhost:3000](http://localhost:3000), upload `files/owner-manual.pdf`, wait for the 5-phase ingestion to complete, then ask a question.
 
-## What to Submit
+## What to ask
 
-1. Fork this repo.
-2. Build your solution.
-3. Submit your fork URL through the form at [useprox.com/join/challenge](https://useprox.com/join/challenge).
+One of nine intents routes every turn to a specialised skill. Example prompts:
 
-## What Happens Next
+| Intent | Example | Output |
+|---|---|---|
+| **setup** | "How do I set up MIG welding?" | Ordered steps |
+| **question** | "What's the duty cycle at 200 A on 240 V?" | Text + citation |
+| **calculator** | "Build me a duty cycle calculator" | Interactive calculator |
+| **configurator** | "Pick settings for MIG, mild steel, 1/4 inch" | Multi-input picker |
+| **diagram** | "Which socket does the ground clamp go in for TIG?" | Hand-drawn SVG |
+| **flowchart** | "Decision tree for wire feed problems" | Mermaid flowchart |
+| **troubleshooting** | "My welder won't strike an arc" | Diagnostic steps |
+| **safety** | "PPE requirements for welding" | Cite-heavy cautious answer |
+| **clarify** | Ambiguous input | 2–3 clarifying questions |
 
-We review submissions on a rolling basis and respond to every single one within a few days. Good luck.
+## Query lifecycle
+
+Every turn streams as SSE. You'll see this sequence in the network inspector:
+
+```
+plan        → intent classified, skill selected
+evidence    → retrieval hits (page · section · snippet)
+token       → answer text, streaming
+artifact    → typed payload (svg / mermaid / calculator / …)
+suggestions → follow-up prompt chips
+done        → turn complete
+```
+
+Errors emit an `error` event (with a structured `code` + `reason`) followed by `done`.
+
+## Architecture
+
+```
+┌────────────┐   :3000                ┌──────────────┐
+│  Next.js   │ ─────────────────────▶ │     App      │
+│  (browser) │    /api/**  :8000      │   (FastAPI)  │
+└────────────┘                        └──────┬───────┘
+                                             │
+                  ┌──────────────────────────┼───────────────────────────┐
+                  │                          │                           │
+                  ▼                          ▼                           ▼
+      ┌───────────────────────┐   ┌──────────────────┐      ┌──────────────────────┐
+      │ Ingestion pipeline    │   │ Responder (turn) │      │ Per-session storage  │
+      │ parse → structure     │   │ skill dispatch   │      │ storage/memories/    │
+      │ → reconstruct → chunk │   │ three-layer      │      │ storage/documents/   │
+      │ → embed               │   │ fallback ladder  │      │                      │
+      └──────────┬────────────┘   └─────────┬────────┘      └──────────────────────┘
+                 │                          │
+                 ▼                          ▼
+     Postgres · Weaviate · Redis      Anthropic API (Claude)
+```
+
+- **Hybrid retrieval** — BGE-M3 dense vectors (Weaviate) + Postgres BM25, merged via Reciprocal Rank Fusion.
+- **Single responder** — one Claude call per turn, structured `tool_use` output, one skill prompt per intent.
+- **SSE-streamed turns** — reducer-based state in the browser; memory tool runs under the responder when `MEMORY_TOOL_ENABLED=1`.
+
+Full topology + data flow: [`docs/architecture.md`](docs/architecture.md).
+
+## Reliability model
+
+Three layers, every query reaches one of them:
+
+```
+Layer 1 — Claude + memory tool loop           (primary path)
+Layer 2 — Claude without memory               (retry on loop failure)
+Layer 3 — Templated fallback (pure code)      (retrieval bullets + apology)
+```
+
+Plus two boot-time guards in the ingestion pipeline:
+
+- **Idempotency guard** — duplicate `/process-stream` requests attach to the running job instead of spawning a second one.
+- **Zombie reaper** — on startup, any `queued`/`running` job whose `updated_at` is older than 2 minutes is flipped to `failed`. Safe across server restarts.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | Required |
+| `ANTHROPIC_MODEL` | `claude-haiku-4-5-20251001` | Override responder + ingestion model |
+| `INGEST_MAX_WORKERS` | `2` | Concurrent Claude vision calls during ingest |
+| `API_KEY_SECRET` | unset | Enable `X-API-Key` auth in prod |
+| `ALLOWED_ORIGINS` | localhost dev | CORS allowlist (comma-separated) |
+| `MEMORY_TOOL_ENABLED` | `0` | Register Anthropic's Memory tool on the responder |
+| `SESSION_MEMORY_READ_ENABLED` | `1` | Allow memory `view` when the master flag is on |
+| `SESSION_MEMORY_WRITE_ENABLED` | `1` | Allow memory writes when the master flag is on |
+| `SAFETY_OVERLAY_ENABLED` | `1` | Append safety notes to setup / troubleshooting turns |
+| `SVG_NORMALISER_ENABLED` | `0` | Repair malformed SVG before render |
+| `MERMAID_NORMALISER_ENABLED` | `0` | Repair malformed Mermaid before render |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/prox` | Postgres DSN |
+| `REDIS_URL` | `redis://localhost:6379` | Redis URL |
+| `WEAVIATE_URL` | `http://localhost:8080` | Weaviate endpoint |
+
+## Project layout
+
+```
+app/                FastAPI backend, responder, normalisers, memory tool
+  ingestion/        5-phase PDF pipeline (parse → structure → reconstruct → chunk → embed)
+  retrieval/        Hybrid search (Weaviate + Postgres + RRF)
+  routers/          HTTP + SSE endpoints
+  skills/           Markdown skill prompts (one per intent)
+  rate_limit.py     Shared 429 circuit breaker for Claude calls
+web/                Next.js 15 frontend, shadcn UI, conversation reducer
+docs/               Architecture, API contract, dev-run guide, Postman collection
+tests/              356 backend tests (pytest)
+files/              Sample manuals (Vulcan OmniPro 220 owner's manual + quick-start)
+storage/
+  documents/        Uploaded PDFs + extracted page images
+  memories/         Per-session memory tool directory
+docker-compose.yml  Postgres + Redis + Weaviate
+```
+
+## Testing
+
+```bash
+uv run pytest              # 356 backend tests
+cd web && npm test         # 543 frontend tests
+cd web && npx playwright test   # end-to-end
+```
+
+## Documentation
+
+| Doc | What it covers |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | System layers, request flow, persistence layout |
+| [`docs/api.md`](docs/api.md) | HTTP + SSE contract, wire shapes, error taxonomy, example flows |
+| [`docs/dev-run.md`](docs/dev-run.md) | How to start the stack locally |
+| [`docs/postman/`](docs/postman/) | Postman collection + environment for poking the API |
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Backend | FastAPI · Anthropic Python SDK (memory tool, tool-use loop) |
+| Embeddings | BGE-M3 (1024-dim, local) |
+| Vector store | Weaviate 1.36 |
+| Lexical search | Postgres `tsvector` |
+| Frontend | Next.js 15 · React · shadcn/ui · Mermaid 11 · zustand |
+| Diagrams | Hand-drawn SVG (zoom/pan via viewBox) + Mermaid for flowcharts |
+| Tests | pytest (356) · jest (543) · playwright |
+
+## Known behaviors
+
+- **First-time ingest of a 48-page PDF takes 2–3 minutes** on Haiku Tier 1. Each page is sent to Claude vision; concurrency is capped at `INGEST_MAX_WORKERS=2` to stay within the 50K ITPM bucket.
+- **429 `Too Many Requests` lines in the log are pacing signals, not failures.** The Anthropic SDK respects the `Retry-After` header and retries transparently. Ingest will complete; the end-to-end 429 cascade that existed earlier is gone.
+- **Interrupting the server mid-ingest is safe.** The zombie reaper retires the abandoned job on the next startup; re-opening `/process-stream` resumes from the document's last committed phase.
+- **Tier 2 Anthropic eliminates all visible 429s** at the current concurrency. Tier 1 works, it just paces.
+- **Empty retrieval falls through to the template fallback** — user sees a "manual doesn't cover this" message with the closest bullets instead of an error.
+
+## Background
+
+Built for a Prox founding-engineer challenge. The Vulcan OmniPro 220 manual is 48 pages of dense technical content that nobody reads cover-to-cover — this agent makes it queryable.

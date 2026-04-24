@@ -4,6 +4,8 @@ __pycache__/
 .next/
 node_modules/
 storage/
+coverage/
+playwright-report/
 .DS_Store
 .env
 .python-version

@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.ingestion import chunker
-from app.services.ingestion.chunker import (
+from app.ingestion import chunker
+from app.ingestion.chunker import (
     CHUNK_FIGURE,
     CHUNK_STEPS,
     CHUNK_TABLE,

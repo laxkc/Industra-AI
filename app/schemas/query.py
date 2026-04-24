@@ -2,20 +2,16 @@ from pydantic import BaseModel
 
 
 class Artifact(BaseModel):
-    """Phase 10 — Rich interactive artifact attached to an answer.
+    """Rich interactive artifact attached to an answer.
 
-    Phase T widens ``content`` to ``str | dict`` so pydantic accepts
-    every canonical shape documented in ``docs/api.md §6.6``:
+    ``content`` accepts ``str | dict`` so every canonical shape in
+    ``docs/api.md §6.6`` passes validation:
 
-      - ``flowchart`` / ``diagram`` / ``text`` → ``content`` is a
-        Mermaid / markdown string.
-      - ``calculator`` / ``configurator`` / ``card`` → ``content`` is
-        a typed dict with variant-specific keys.
+      - ``flowchart`` / ``diagram`` / ``text`` → Mermaid / markdown string
+      - ``calculator`` / ``configurator`` / ``card`` → typed dict
 
-    Lists / ints / bools are still rejected (see
-    ``tests/schemas/test_artifact_accepts_both_shapes.py``) — we keep
-    the field stricter than ``Any`` so future drift fails at this
-    boundary, not downstream.
+    Lists / ints / bools are rejected — stricter than ``Any`` so future
+    drift fails at this boundary, not downstream.
     """
 
     artifact_type: str    # diagram | flowchart | calculator | configurator | card | text
@@ -52,14 +48,12 @@ class SessionQueryResponse(BaseModel):
     answer: str
     queried_document_ids: list[str]
     matches: list[QueryMatch]
-    # Phase 9 enrichments
     pages_cited: list[int] = []
     sections_cited: list[str] = []
     has_diagrams: bool = False
     confidence: str = "low"
     image_paths: list[str] = []
     context_truncated: bool = False
-    # Phase 10 — rich interactive artifact
     artifact: Artifact | None = None
 
 
@@ -82,9 +76,8 @@ class SessionQueryHistoryItem(BaseModel):
     context_truncated: bool = False
     artifact: Artifact | None = None
     matches: list[QueryMatch] = []
-    # Phase Q — conversation-history fidelity.  All nullable so pre-
-    # Phase-Q rows (which lack the columns) validate cleanly.  See
-    # docs/api.md §6.5 for the shape guarantees.
+    # Thinking-trail fields. All nullable so older rows (pre-trail) validate
+    # cleanly. Shape guarantees in docs/api.md §6.5.
     plan: dict | None = None
     verdict: dict | None = None
     tool_calls: list[dict] | None = None

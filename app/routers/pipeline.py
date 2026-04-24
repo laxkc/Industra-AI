@@ -20,7 +20,15 @@ from typing import AsyncGenerator
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
+from app.background import (
+    run_chunking_job,
+    run_embedding_job,
+    run_ingestion_job,
+    run_reconstruction_job,
+    run_structuring_job,
+)
 from app.database import get_db
+from app.storage import list_page_jsons
 
 logger = logging.getLogger("app.pipeline")
 router = APIRouter()
@@ -113,9 +121,8 @@ def _phase_timeout(phase: str, document_id: str) -> int:
         return _BASE_TIMEOUT
 
     try:
-        from app.services.storage import list_page_jsons  # noqa: PLC0415
         pages = list_page_jsons(document_id)
-        n = len(pages) if pages else 50  # safe fallback if Phase 1 data missing
+        n = len(pages) if pages else 50  # safe fallback if parsed pages are missing
     except Exception:
         n = 50
 
@@ -126,11 +133,20 @@ def _phase_timeout(phase: str, document_id: str) -> int:
     return timeout
 
 
-# ── Phase helpers (run in thread pool) ────────────────────────────────────────
+# ── Per-phase helpers (run in thread pool) ───────────────────────────────────
 
-def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None]:
+def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None, bool]:
     """
-    Insert a job row, update document status, return (job_id, storage_path).
+    Insert a job row (or attach to one already running), update document
+    status, return (job_id, storage_path, already_running).
+
+    ``already_running`` is True when a queued/running job of the same
+    type already exists for this document — the caller must NOT launch
+    another executor; the existing one will drive progress.  This is
+    the idempotency guard that prevents duplicate parallel ingestions
+    when the SSE endpoint is re-opened mid-flight (frontend reconnect,
+    React strict-mode double-mount, user retry, etc.).
+
     Runs in a thread via asyncio.to_thread.
     """
     with get_db() as conn:
@@ -140,6 +156,21 @@ def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None]:
         ).fetchone()
         if not doc_row:
             raise RuntimeError(f"Document '{document_id}' not found.")
+
+        existing = conn.execute(
+            """
+            SELECT id
+            FROM jobs
+            WHERE document_id = %s
+              AND job_type    = %s
+              AND status IN ('queued', 'running')
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (document_id, _JOB_TYPES[phase]),
+        ).fetchone()
+        if existing:
+            return str(existing["id"]), doc_row.get("storage_path"), True
 
         job_row = conn.execute(
             """
@@ -155,18 +186,11 @@ def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None]:
             (_INTERIM_STATUS[phase], document_id),
         )
 
-    return str(job_row["id"]), doc_row.get("storage_path")
+    return str(job_row["id"]), doc_row.get("storage_path"), False
 
 
 def _execute_phase(phase: str, job_id: str, document_id: str, file_path: str | None) -> None:
     """Run the synchronous job-runner for the given phase. Runs in thread pool."""
-    from app.services.job_runner import (  # noqa: PLC0415
-        run_ingestion_job,
-        run_structuring_job,
-        run_reconstruction_job,
-        run_chunking_job,
-        run_embedding_job,
-    )
     dispatch = {
         "process":     lambda: run_ingestion_job(job_id, document_id, file_path),
         "structure":   lambda: run_structuring_job(job_id, document_id),
@@ -199,11 +223,23 @@ async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[s
     })
 
     # Create job record (quick DB write, done in thread to avoid blocking loop)
-    job_id, file_path = await asyncio.to_thread(_trigger_phase, phase, document_id)
+    job_id, file_path, already_running = await asyncio.to_thread(
+        _trigger_phase, phase, document_id
+    )
 
-    # Launch synchronous job runner in the default thread-pool executor
-    loop = asyncio.get_running_loop()
-    job_task = loop.run_in_executor(None, _execute_phase, phase, job_id, document_id, file_path)
+    # Idempotency: if another request already owns the executor for
+    # this (document, phase), we poll without launching a second one.
+    job_task: asyncio.Future | None = None
+    if already_running:
+        logger.info(
+            "attaching to existing %s job %s for doc %s (no new executor)",
+            phase, job_id, document_id,
+        )
+    else:
+        loop = asyncio.get_running_loop()
+        job_task = loop.run_in_executor(
+            None, _execute_phase, phase, job_id, document_id, file_path
+        )
 
     timeout_secs = _phase_timeout(phase, document_id)
     deadline = time.monotonic() + timeout_secs
@@ -233,8 +269,10 @@ async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[s
         if status == "failed":
             raise RuntimeError(job.get("error") or f"Phase '{phase}' failed.")
 
-        # Check if thread finished without updating status (shouldn't happen, but safe)
-        if job_task.done():
+        # Check if thread finished without updating status (shouldn't happen, but safe).
+        # Only reachable when this request owns the executor — attached
+        # requests (job_task is None) rely purely on DB status polling.
+        if job_task is not None and job_task.done():
             exc = job_task.exception()
             if exc:
                 raise exc

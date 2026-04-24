@@ -1,7 +1,15 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 
+from app.background import (
+    run_chunking_job,
+    run_embedding_job,
+    run_ingestion_job,
+    run_reconstruction_job,
+    run_structuring_job,
+)
 from app.database import get_db
 from app.schemas.document import DocumentResponse, ProcessResponse
+from app.storage import list_page_jsons
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -75,7 +83,6 @@ def process_document(
     job_id = str(job_row["id"])
     file_path = doc_row["storage_path"]
 
-    from app.services.job_runner import run_ingestion_job  # noqa: PLC0415
     background_tasks.add_task(run_ingestion_job, job_id, document_id, file_path)
 
     return ProcessResponse(
@@ -106,7 +113,7 @@ def structure_document(
                 status_code=409,
                 detail=(
                     f"Document is in state '{doc_row['status']}'. "
-                    "Phase 1 (ingestion) must be complete before structuring."
+                    "Document must be parsed before it can be structured."
                 ),
             )
 
@@ -126,7 +133,6 @@ def structure_document(
 
     job_id = str(job_row["id"])
 
-    from app.services.job_runner import run_structuring_job  # noqa: PLC0415
     background_tasks.add_task(run_structuring_job, job_id, document_id)
 
     return ProcessResponse(
@@ -157,7 +163,7 @@ def reconstruct_document(
                 status_code=409,
                 detail=(
                     f"Document is in state '{doc_row['status']}'. "
-                    "Phase 2 (structuring) must be complete before reconstruction."
+                    "Document must be structured before it can be reconstructed."
                 ),
             )
 
@@ -177,7 +183,6 @@ def reconstruct_document(
 
     job_id = str(job_row["id"])
 
-    from app.services.job_runner import run_reconstruction_job  # noqa: PLC0415
     background_tasks.add_task(run_reconstruction_job, job_id, document_id)
 
     return ProcessResponse(
@@ -205,7 +210,7 @@ def chunk_document(
                 status_code=409,
                 detail=(
                     f"Document is in state '{doc_row['status']}'. "
-                    "Phase 2 (structuring) must be complete before chunking."
+                    "Document must be structured before it can be chunked."
                 ),
             )
 
@@ -225,7 +230,6 @@ def chunk_document(
 
     job_id = str(job_row["id"])
 
-    from app.services.job_runner import run_chunking_job  # noqa: PLC0415
     background_tasks.add_task(run_chunking_job, job_id, document_id)
 
     return ProcessResponse(
@@ -237,7 +241,6 @@ def chunk_document(
 @router.get("/{document_id}/pages")
 def get_document_pages(document_id: str) -> list[dict]:
     """Return all structured page objects for a document (from disk)."""
-    from app.services.storage import list_page_jsons  # noqa: PLC0415
 
     with get_db() as conn:
         row = conn.execute(
@@ -274,7 +277,7 @@ def embed_document(
                 status_code=409,
                 detail=(
                     f"Document is in state '{doc_row['status']}'. "
-                    "Phase 4 (chunking) must be complete before embedding."
+                    "Document must be chunked before it can be embedded."
                 ),
             )
 
@@ -294,7 +297,6 @@ def embed_document(
 
     job_id = str(job_row["id"])
 
-    from app.services.job_runner import run_embedding_job  # noqa: PLC0415
     background_tasks.add_task(run_embedding_job, job_id, document_id)
 
     return ProcessResponse(

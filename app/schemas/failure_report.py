@@ -10,7 +10,6 @@ for the weekly triage pass (§10.3) to promote it into the eval dataset.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel, Field
 

@@ -1,0 +1,257 @@
+"""Layer 1 → Layer 2 → Layer 3 fallback ladder integration tests.
+
+Proves the W-21 guarantee: **every query produces a response**.  No
+scripted failure path produces an empty result.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app import claude as claude_mod, config as _cfg
+
+
+# ── Fake client that records which path was used ──────────────────────────
+
+class _LadderClient:
+    """Test fake that lets us script (a) the with-memory path's tuple
+    response, and (b) the without-memory path's single response.
+    Distinguishes the two so we can verify the ladder fires the right
+    fallback."""
+
+    def __init__(
+        self,
+        *,
+        intent_response: dict | None = None,
+        with_memory_response: tuple[dict | None, str] | None = None,
+        without_memory_response: dict | None = None,
+        suggest_response: dict | None = None,
+    ) -> None:
+        self.intent_response = intent_response
+        self.with_memory_response = with_memory_response
+        self.without_memory_response = without_memory_response
+        self.suggest_response = suggest_response or {"suggestions": ["a", "b"]}
+        self.with_memory_calls: int = 0
+        self.without_memory_calls: int = 0
+        self.intent_calls: int = 0
+        self.suggest_calls: int = 0
+
+    def tool_call(self, system, user, tool, **kw):
+        # Dispatch by tool name — every Claude path in the responder
+        # uses one of three tool names.
+        name = tool.get("name", "")
+        if name == "classify_intent":
+            self.intent_calls += 1
+            return self.intent_response
+        if name == "suggest_next_steps":
+            self.suggest_calls += 1
+            return self.suggest_response
+        # Anything else (submit_response / submit_diagram) is a Layer-2
+        # without-memory call.
+        self.without_memory_calls += 1
+        return self.without_memory_response
+
+    def tool_call_with_memory(self, system, user, tool, memory_tool, **kw):
+        self.with_memory_calls += 1
+        return self.with_memory_response or (None, "no_progress")
+
+
+@pytest.fixture
+def install_client():
+    installed: list[_LadderClient] = []
+
+    def _install(**kw) -> _LadderClient:
+        c = _LadderClient(**kw)
+        claude_mod.set_client(c)
+        installed.append(c)
+        return c
+
+    yield _install
+    claude_mod.set_client(None)
+
+
+@pytest.fixture
+def memory_on(monkeypatch, tmp_path):
+    """Enable the memory tool flag for the test suite + scope to tmp."""
+    monkeypatch.setattr(_cfg, "MEMORY_TOOL_ENABLED", True)
+    monkeypatch.setattr(_cfg, "SESSION_MEMORY_READ_ENABLED", True)
+    monkeypatch.setattr(_cfg, "SESSION_MEMORY_WRITE_ENABLED", True)
+    monkeypatch.setattr(_cfg, "MEMORIES_DIR", tmp_path)
+
+
+def _mock_pipeline(monkeypatch):
+    from app import retrieval as _r
+    import app.responder as _resp
+    from app.retrieval import RetrievalResult
+
+    hits = [
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=7,
+            section_heading="Specs",
+            text="Rated output current at 60% duty cycle is 140 A.",
+            rrf_score=0.9, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c2", chunk_type="text", page_number=18,
+            section_heading="Duty Cycle",
+            text="240V model duty cycle at 200 A is 25%.",
+            rrf_score=0.8, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
+    monkeypatch.setattr(_r, "retrieve", lambda *a, **kw: list(hits))
+    monkeypatch.setattr(_resp, "retrieve", lambda *a, **kw: list(hits))
+    monkeypatch.setattr(_resp, "load_history", lambda _sid: [])
+    monkeypatch.setattr(_resp, "_document_is_ready", lambda _doc_id: True)
+
+
+def _good_intent(intent: str = "question") -> dict:
+    return {
+        "intents": [{"label": intent, "confidence": 0.95}],
+        "primary_reason": "ok",
+        "intent": intent,
+    }
+
+
+def _good_response() -> dict:
+    return {
+        "answer_text":   "The duty cycle is 60% at 140 A on 240V.",
+        "artifact_type": "text",
+        "artifact_payload": None,
+        "citations":     [{"page": 7, "section": "Specs"}],
+        "confidence_band": "high",
+        "safety_notes":   [],
+    }
+
+
+def _call(question: str = "What's the duty cycle?"):
+    from app.responder import answer_turn
+    return answer_turn(
+        question=question, session_id="s-ladder",
+        document_id="d1", history=[],
+    )
+
+
+# ── Layer 1 success ────────────────────────────────────────────────────────
+
+def test_layer1_success_does_not_fall_back(install_client, memory_on, monkeypatch):
+    _mock_pipeline(monkeypatch)
+    client = install_client(
+        intent_response=_good_intent(),
+        with_memory_response=(_good_response(), "ok"),
+    )
+    result = _call()
+    assert result.response is not None
+    assert result.response.confidence_band == "high"
+    assert result.layer_used == "primary"
+    # Layer 2 + Layer 3 did NOT fire.
+    assert client.with_memory_calls >= 1
+    assert client.without_memory_calls == 0  # no Layer-2 call
+
+
+# ── Layer 2 fires when Layer 1 returns None ────────────────────────────────
+
+def test_layer1_fail_layer2_succeeds(install_client, memory_on, monkeypatch):
+    """W-21: when memory loop exhausts (None + reason), Layer 2 fires
+    a no-memory call.  User gets an answer; templated Layer 3 doesn't fire."""
+    _mock_pipeline(monkeypatch)
+    client = install_client(
+        intent_response=_good_intent(),
+        with_memory_response=(None, "max_iters"),     # memory loop exhausted
+        without_memory_response=_good_response(),     # no-memory call works
+    )
+    result = _call()
+    assert result.response is not None
+    # Layer 2 marker.
+    assert result.layer_used == "no_memory"
+    assert client.without_memory_calls >= 1
+
+
+# ── Layer 3 fires when Layer 1 + Layer 2 both fail ────────────────────────
+
+def test_layer1_and_layer2_fail_layer3_template_fires(
+    install_client, memory_on, monkeypatch,
+):
+    """The headline guarantee: when both Claude paths fail, the user
+    still sees a response — synthesised from retrieval evidence."""
+    _mock_pipeline(monkeypatch)
+    install_client(
+        intent_response=_good_intent(),
+        with_memory_response=(None, "timeout"),
+        without_memory_response=None,                 # Layer 2 also fails
+    )
+    result = _call()
+    assert result.response is not None
+    assert result.layer_used == "template"
+    assert result.response.confidence_band == "low"
+    text = result.response.answer_text
+    assert "couldn't fully process" in text
+    # Retrieval bullets included.
+    assert "Page 7" in text
+    assert "Page 18" in text
+    # No error event — the user got an answer.
+    error_events = [e for e in result.events if e.get("type") == "error"]
+    assert not error_events
+
+
+def test_layer3_template_includes_top_two_retrieval_bullets(
+    install_client, memory_on, monkeypatch,
+):
+    """Verify the template formatting carries the retrieval payload."""
+    _mock_pipeline(monkeypatch)
+    install_client(
+        intent_response=_good_intent(),
+        with_memory_response=(None, "no_progress"),
+        without_memory_response=None,
+    )
+    result = _call()
+    text = result.response.answer_text
+    # Both top hits surface; section headings are visible.
+    assert "Specs" in text
+    assert "Duty Cycle" in text
+
+
+# ── Layer 3 for artifact intents — degrades to text honestly ──────────────
+
+def test_layer3_for_diagram_intent_degrades_to_text(
+    install_client, memory_on, monkeypatch,
+):
+    """Diagram intent that exhausts both Claude paths gets a text
+    apology + retry CTA, not a fabricated SVG."""
+    _mock_pipeline(monkeypatch)
+    install_client(
+        intent_response=_good_intent("diagram"),
+        with_memory_response=(None, "max_iters"),
+        without_memory_response=None,
+    )
+    result = _call()
+    assert result.response is not None
+    assert result.layer_used == "template"
+    assert result.response.artifact_payload is None
+    # Apology text mentions "diagram" + a retry path.
+    text = result.response.answer_text
+    assert "diagram" in text.lower()
+    assert "Retry" in text or "retry" in text.lower()
+
+
+# ── Sanity: every test path produces a token event (never silence) ────────
+
+def test_no_scripted_failure_produces_silent_result(
+    install_client, memory_on, monkeypatch,
+):
+    """Canary for the W-21 guarantee — even with the most pathological
+    setup (every Claude call returns None), a token event fires."""
+    _mock_pipeline(monkeypatch)
+    install_client(
+        intent_response=_good_intent(),
+        with_memory_response=(None, "api_error"),
+        without_memory_response=None,
+    )
+    result = _call()
+    token_events = [e for e in result.events if e.get("type") == "token"]
+    artifact_events = [e for e in result.events if e.get("type") == "artifact"]
+    # AT LEAST ONE renderable event landed on the wire.
+    assert token_events or artifact_events
