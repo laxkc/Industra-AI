@@ -29,8 +29,6 @@ from typing import Any
 from app.retrieval import RetrievalResult
 
 
-# ── Template selectors ─────────────────────────────────────────────────────
-
 def build_template(
     intent: str,
     question: str,
@@ -44,8 +42,6 @@ def build_template(
         return _safety_unavailable(question, hits)
     return _question_unavailable(question, hits)
 
-
-# ── Question / setup / troubleshooting (default text fallback) ────────────
 
 def _question_unavailable(
     question: str,
@@ -81,8 +77,6 @@ def _question_unavailable(
     }
 
 
-# ── Safety intent — preserve cautious tone ─────────────────────────────────
-
 def _safety_unavailable(
     question: str,
     hits: list[RetrievalResult],
@@ -117,8 +111,6 @@ def _safety_unavailable(
         "safety_notes":     [],
     }
 
-
-# ── Artifact intents — diagram / flowchart / calculator / configurator ────
 
 _ARTIFACT_NAMES: dict[str, str] = {
     "diagram":       "diagram",
@@ -167,8 +159,6 @@ def _artifact_unavailable(
         "safety_notes":     [],
     }
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 def _format_top_hits(hits: list[RetrievalResult], *, n: int) -> str:
     """Format the top ``n`` retrieval hits as a bullet list with page +

@@ -106,7 +106,6 @@ def render_system_prompt(skill: Skill) -> str:
     return skill.body_markdown.rstrip()
 
 
-# ── Startup skill-registry check ────────────────────────────────────────────
 # Fails startup if any skill the responder might look up is missing or
 # unparseable.  Eliminates the silent fallback to ``default_skill()``
 # where a missing markdown file downgrades one intent's pipeline

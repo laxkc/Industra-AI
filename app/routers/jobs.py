@@ -24,8 +24,6 @@ def _row_to_job(row: dict) -> JobResponse:
     )
 
 
-# ── GET /jobs/{job_id} ───────────────────────────────────────────────────────
-
 @router.get("/{job_id}", response_model=JobResponse)
 def get_job(job_id: str) -> JobResponse:
     with get_db() as conn:
@@ -34,8 +32,6 @@ def get_job(job_id: str) -> JobResponse:
             raise HTTPException(status_code=404, detail="Job not found")
         return _row_to_job(row)
 
-
-# ── GET /jobs/{job_id}/stream  (SSE) ─────────────────────────────────────────
 
 @router.get("/{job_id}/stream")
 async def stream_job(job_id: str) -> StreamingResponse:

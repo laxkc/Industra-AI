@@ -45,7 +45,6 @@ _DICT_VARIANTS = frozenset({
 })
 
 
-# ── Artifact-shape inference ─────────────────────────────────────────────
 # Single source of truth for which output types carry string content vs
 # dict content. Used by the normaliser and by any code that needs to
 # validate shape before rendering.
@@ -319,7 +318,6 @@ def _normalise_table_payload(raw: dict) -> dict:
     return {"title": title, "columns": columns, "rows": rows}
 
 
-# ── Calculator payload normaliser ───────────────────────────────────────────
 # Shape contract (see docs/api.md §9.2 "Calculator interactive shape"):
 #
 #   {

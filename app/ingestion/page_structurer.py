@@ -65,7 +65,6 @@ from app.ingestion.page_schema import (  # re-exported for callers
     validate_and_fill as _validate_and_fill_from_schema,
 )
 
-# ── Module-level client singleton ─────────────────────────────────────────────
 # Re-using one Anthropic instance across all pages avoids creating a new HTTP
 # connection pool for every page (was O(N) pool creations for an N-page doc).
 # anthropic.Anthropic is thread-safe for concurrent messages.create calls.
@@ -87,7 +86,6 @@ def _get_client() -> anthropic.Anthropic:
     return _client
 
 
-# ── Constants ─────────────────────────────────────────────────────────────────
 # Model id comes from `app.config` so deploys can pin a dated variant
 # via the ``ANTHROPIC_MODEL`` env var without patching source.  Kept as
 # a module-level alias so existing callers (`model=MODEL`) don't break.
@@ -232,7 +230,6 @@ page_type:
 - "other"       — anything else
 """
 
-# ── Image helpers ─────────────────────────────────────────────────────────────
 
 def _gather_images(page_data: dict) -> list[Path]:
     """
@@ -270,8 +267,6 @@ def _encode_image(image_path: Path) -> str | None:
     except Exception:
         return None
 
-
-# ── Message builder ───────────────────────────────────────────────────────────
 
 def _build_user_message(page_data: dict) -> list[dict]:
     """
@@ -319,8 +314,6 @@ def _build_user_message(page_data: dict) -> list[dict]:
     return content
 
 
-# ── Response parser ───────────────────────────────────────────────────────────
-
 def _parse_response(raw: str, page_number: int) -> dict | None:
     """
     Parse Claude's raw text response into a dict.
@@ -349,8 +342,6 @@ def _validate_and_fill(data: dict, page_number: int) -> StructuredPage:
     injects this module's MODEL constant."""
     return _validate_and_fill_from_schema(data, page_number, model=MODEL)
 
-
-# ── Main structuring function ─────────────────────────────────────────────────
 
 def structure_page(page_data: dict) -> StructuredPage:
     """
@@ -389,7 +380,7 @@ def structure_page(page_data: dict) -> StructuredPage:
 
     parsed = _parse_response(raw, page_number)
 
-    # ── Retry once with correction if JSON invalid ────────────────────────────
+    # Retry once with correction if JSON invalid
     if parsed is None:
         correction_content = user_content + [
             {

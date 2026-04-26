@@ -116,7 +116,7 @@ def extract_images_from_pdf(pdf_path: Path, images_dir: Path) -> list[PageImages
         try:
             image_paths: list[Path] = []
 
-            # ── Step 1: extract large embedded images as crops ────────────────
+            # Step 1: extract large embedded images as crops
             # doc.extract_image() returns a dict with 'image' bytes, 'width',
             # 'height', and 'ext'. We use width/height to filter junk before
             # writing any bytes to disk.
@@ -160,7 +160,7 @@ def extract_images_from_pdf(pdf_path: Path, images_dir: Path) -> list[PageImages
                     # Single image failure should not abort the page
                     continue
 
-            # ── Step 2: always take a full-page screenshot ────────────────────
+            # Step 2: always take a full-page screenshot
             # Screenshot runs unconditionally — even when large crops were found.
             # It gives Claude the complete visual layout (heading positions, text
             # flow, where each diagram sits relative to surrounding steps).

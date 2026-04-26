@@ -9,8 +9,6 @@ from app.storage import list_page_jsons
 from app.ingestion.chunker import Chunk, chunks_for_page
 
 
-# ── DB helpers ────────────────────────────────────────────────────────────────
-
 def _upsert_chunks(
     document_id: str,
     version_id: str,
@@ -85,8 +83,6 @@ def _upsert_assets(version_id: str, chunks: list[Chunk]) -> int:
     return count
 
 
-# ── Result dataclass ──────────────────────────────────────────────────────────
-
 @dataclass
 class ChunkingResult:
     document_id: str
@@ -99,8 +95,6 @@ class ChunkingResult:
     table_chunks: int
     assets_registered: int
 
-
-# ── Main orchestrator ─────────────────────────────────────────────────────────
 
 def run_chunk(
     document_id: str,
@@ -136,7 +130,7 @@ def run_chunk(
     total_pages = len(pages)
     _progress(12, f"Chunking {total_pages} pages…")
 
-    # ── Step 3: produce chunks for every page ─────────────────────────────────
+    # Step 3: produce chunks for every page
     all_chunks: list[Chunk] = []
     for i, page_data in enumerate(pages, start=1):
         pct = 12 + int((i / total_pages) * 60)  # 12% → 72%
@@ -152,17 +146,17 @@ def run_chunk(
 
     _progress(75, f"{total} chunks produced — persisting to DB…")
 
-    # ── Step 4: persist chunks ────────────────────────────────────────────────
+    # Step 4: persist chunks
     _upsert_chunks(document_id, version_id, all_chunks)
 
     _progress(88, "Registering figure assets…")
 
-    # ── Step 5: register figure assets ───────────────────────────────────────
+    # Step 5: register figure assets
     assets_n = _upsert_assets(version_id, all_chunks)
 
     _progress(93, "Updating document status…")
 
-    # ── Step 6: update document status ───────────────────────────────────────
+    # Step 6: update document status
     with get_db() as conn:
         conn.execute(
             "UPDATE documents SET status = 'chunked', updated_at = NOW() WHERE id = %s",

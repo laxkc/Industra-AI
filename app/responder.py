@@ -36,8 +36,6 @@ from app.mermaid_normaliser import normalise_mermaid
 logger = logging.getLogger(__name__)
 
 
-# ── Intent → skill dispatch map ─────────────────────────────────────────────
-
 _INTENT_TO_SKILL: dict[str, str] = {
     "setup":           "generate_steps.md",
     "troubleshooting": "troubleshoot_issue.md",
@@ -108,8 +106,6 @@ def _evidence_reroute_intent(
     reason = f"no_{'_or_'.join(sorted(required))}_chunks"
     return "question", reason
 
-
-# ── Tool schemas ─────────────────────────────────────────────────────────────
 
 _INTENT_TOOL: dict = {
     "name": "classify_intent",
@@ -356,8 +352,6 @@ _DIAGRAM_RESPONDER_TOOL: dict = {
 }
 
 
-# ── Intent detection ─────────────────────────────────────────────────────────
-
 @dataclass
 class IntentDecision:
     """Intent-detector output.
@@ -495,8 +489,6 @@ def _detect_intent(question: str, history: list[dict[str, str]] | None = None) -
     return intent if intent in _VALID_INTENTS else "question"
 
 
-# ── Clarification ────────────────────────────────────────────────────────────
-
 def _clarify(question: str) -> list[str]:
     skill = skills.get_skill("clarify_request.md")
     if skill is None:
@@ -513,8 +505,6 @@ def _clarify(question: str) -> list[str]:
     questions = result.get("questions") or []
     return [str(q) for q in questions if q] or ["Could you give more detail?"]
 
-
-# ── Diagram planner ──────────────────────────────────────────────────────────
 
 def _plan_diagram(question: str, evidence_block: str) -> dict | None:
     """Call ``plan_diagram.md`` and return the structured plan, or
@@ -576,8 +566,6 @@ def _render_diagram_plan(plan: dict) -> str:
         lines.append(f"  - {c}")
     return "\n".join(lines)
 
-
-# ── Suggestions ──────────────────────────────────────────────────────────────
 
 @dataclass
 class SuggestionContext:
@@ -659,8 +647,6 @@ def _suggest_next_from_text_only(answer_text: str) -> list[str]:
     suggestions = result.get("suggestions") or []
     return [str(s) for s in suggestions if s]
 
-
-# ── Evidence formatting ─────────────────────────────────────────────────────
 
 _EVIDENCE_BUDGET_CHARS = 32_000
 
@@ -754,16 +740,12 @@ def _render_evidence(hits: list[RetrievalResult]) -> EvidencePack:
     )
 
 
-# ── Event shape ──────────────────────────────────────────────────────────────
-
 Event = dict[str, Any]
 
 
 def _ev(kind: str, **payload: Any) -> Event:
     return {"type": kind, "payload": payload}
 
-
-# ── Strict artifact-intent contract helpers ─────────────────────────────────
 
 def _decode_escapes(text: str) -> str:
     """Decode literal escape sequences Claude sometimes emits inside
@@ -1046,7 +1028,6 @@ def _artifact_failure_reason(*, artifact_type: str, raw_artifact: Any) -> str:
     return "normalise_returned_empty"
 
 
-# ── Safety overlay helper ───────────────────────────────────────────────────
 # Scan retrieved evidence for chunks whose section heading looks
 # "safety-adjacent" OR whose text carries an explicit danger /
 # warning / hazard token.  Trim the chunk to the first sentence-ish
@@ -1122,8 +1103,6 @@ def _overlay_safety(hits: list[RetrievalResult]) -> list[str]:
     return notes
 
 
-# ── Document-readiness + zero-hit guards ────────────────────────────────────
-
 def _document_is_ready(document_id: str) -> bool:
     """True when the ``documents`` row exists and has reached the
     ``embedded`` status (ingestion finished).  Any earlier status
@@ -1170,8 +1149,6 @@ def _no_evidence_response(question: str, document_id: str) -> Response:
     )
 
 
-# ── Turn result for persistence ──────────────────────────────────────────────
-
 @dataclass
 class TurnResult:
     question: str
@@ -1190,8 +1167,6 @@ class TurnResult:
     # Persisted as ``agent_source`` for ops dashboards.
     layer_used: str = "primary"
 
-
-# ── Public entry point ───────────────────────────────────────────────────────
 
 def answer_turn(
     question: str,
@@ -1232,14 +1207,14 @@ def answer_turn(
         cautious_mode=False,
     ))
 
-    # ── Unclear intent: ask for clarification and return early ───────────────
+    # Unclear intent: ask for clarification and return early
     if intent == "unclear":
         questions = _clarify(question)
         result.events.append(_ev("clarification", questions=questions))
         result.events.append(_ev("done", budget={}))
         return result
 
-    # ── Document-required guard: must exist + be in 'embedded' status ───────
+    # Document-required guard: must exist + be in 'embedded' status
     # Two failure modes share this branch:
     #   * caller passed no document_id (frontend forgot to select one);
     #   * document_id doesn't resolve to a ``documents`` row OR the row
@@ -1274,7 +1249,7 @@ def answer_turn(
         result.events.append(_ev("done", budget={}))
         return result
 
-    # ── Retrieve ─────────────────────────────────────────────────────────────
+    # Retrieve
     try:
         hits = retrieve(question, document_id, top_k=top_k)
     except Exception as exc:
@@ -1311,7 +1286,7 @@ def answer_turn(
         dropped_pages=pack.dropped_pages,
     ))
 
-    # ── Phase C — evidence-aware intent reroute ─────────────────────────────
+    # Phase C — evidence-aware intent reroute
     # When the classified intent is an artifact intent but the evidence
     # contains none of the chunk types that skill needs, reroute to
     # ``question`` now.  Avoids a guaranteed R-5 failure + template
@@ -1328,7 +1303,7 @@ def answer_turn(
         result.intent = intent
         result.skill_used = skill_filename
 
-    # ── Zero-hit short-circuit: templated low-confidence answer ─────────────
+    # Zero-hit short-circuit: templated low-confidence answer
     # Skip the Claude responder call entirely.  Saves a roundtrip on the
     # common "question out of scope for this document" case and prevents
     # the model hallucinating values that aren't in the manual.  The
@@ -1351,7 +1326,7 @@ def answer_turn(
         result.events.append(_ev("done", budget={}))
         return result
 
-    # ── Build prompt ─────────────────────────────────────────────────────────
+    # Build prompt
     skill = skills.get_skill(skill_filename) or skills.default_skill()
     system_prompt = skills.render_system_prompt(skill)
 
@@ -1381,7 +1356,7 @@ def answer_turn(
 
     user_message = "\n".join(user_parts)
 
-    # ── Claude answer call ───────────────────────────────────────────────────
+    # Claude answer call
     # Two retry layers compose here:
     #
     #   1. Primary retry — one extra attempt at the same budget when
@@ -1519,7 +1494,7 @@ def answer_turn(
         if isinstance(retry, dict) and retry.get("artifact_payload") is not None:
             tool_input = retry
 
-    # ── SVG normaliser (flag-gated) ─────────────────────────────────────────
+    # SVG normaliser (flag-gated)
     # Claude Haiku emits SVG via an HTML-lenient mental model — bare
     # ``&`` in text, unclosed tags, ``&nbsp;`` entities — all reject
     # by the frontend's strict XML parser.  Repair here before the
@@ -1591,7 +1566,7 @@ def answer_turn(
                 else:
                     svg_unrecoverable = True
 
-    # ── Mermaid normaliser (flag-gated) ─────────────────────────────────────
+    # Mermaid normaliser (flag-gated)
     # Sister block to the SVG normaliser above.  Same shape, different
     # artifact engine.  Claude Haiku emits Mermaid with bare apostrophes
     # in labels (``Bird's Nest``) and bare quotes that the lexer rejects
@@ -1671,7 +1646,7 @@ def answer_turn(
         tool_input = build_template(intent, question, hits)
         layer_used = "template"
 
-    # ── Parse response ───────────────────────────────────────────────────────
+    # Parse response
     # ``_decode_escapes`` fixes literal "\n" → newline (model's JSON
     # self-escaping); ``_strip_schema_leak`` then truncates any
     # tail-of-string leak where Claude wrote the rest of its tool_use
@@ -1718,7 +1693,7 @@ def answer_turn(
     if svg_unrecoverable or mermaid_unrecoverable:
         artifact_obj = None
 
-    # ── Strict artifact-intent contract ─────────────────────────────────────
+    # Strict artifact-intent contract
     # When the planner declared a non-text output type (diagram,
     # calculator, configurator, card, table) the responder MUST
     # produce a matching artifact.  A dropped / malformed
@@ -1818,7 +1793,7 @@ def answer_turn(
                 continue
         artifact_obj = None
 
-    # ── Safety overlay ──────────────────────────────────────────────────────
+    # Safety overlay
     # Setup + troubleshooting turns routinely gloss over hazards
     # buried in the same section.  The overlay extracts any
     # safety-tagged chunk the retriever already pulled and appends it
@@ -1860,7 +1835,7 @@ def answer_turn(
     result.response = response
     result.layer_used = layer_used
 
-    # ── Emit answer event ────────────────────────────────────────────────────
+    # Emit answer event
     payload = {
         "answer_text":     answer_text,
         "confidence_band": confidence_band,
@@ -1881,7 +1856,7 @@ def answer_turn(
     else:
         result.events.append(_ev("token", **payload))
 
-    # ── Context-aware suggestions ───────────────────────────────────────────
+    # Context-aware suggestions
     # Build a structured :class:`SuggestionContext` so the skill can
     # emit intent-aware follow-ups.  Top section comes from the
     # highest-RRF hit so ``top_section`` reflects the answer's anchor.

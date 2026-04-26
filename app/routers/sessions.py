@@ -1,13 +1,17 @@
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from app.database import get_db
 from app.schemas.document import DocumentResponse
 from app.schemas.session import SessionDocumentsResponse, SessionResponse
+from app.schemas.starter import StarterQuestionsResponse
+from app.starter import generate_starter_questions
+from app.storage import create_document_dirs, save_uploaded_pdf
 
 _qlog = logging.getLogger(__name__)
 
@@ -71,8 +75,6 @@ def _row_to_document(row: dict) -> DocumentResponse:
     )
 
 
-# ── POST /sessions ────────────────────────────────────────────────────────────
-
 class CreateSessionBody(BaseModel):
     display_name: Optional[str] = None
 
@@ -94,8 +96,6 @@ def create_session(
         return _row_to_session(row, conn)
 
 
-# ── GET /sessions ────────────────────────────────────────────────────────────
-
 @router.get("", response_model=list[SessionResponse])
 def list_sessions(limit: int = 20) -> list[SessionResponse]:
     """Return all sessions ordered by most-recently-updated."""
@@ -106,8 +106,6 @@ def list_sessions(limit: int = 20) -> list[SessionResponse]:
         ).fetchall()
         return [_row_to_session(row, conn) for row in rows]
 
-
-# ── GET /sessions/latest ─────────────────────────────────────────────────────
 
 @router.get("/latest", response_model=SessionResponse | None)
 def get_latest_session() -> SessionResponse | None:
@@ -129,8 +127,6 @@ def get_latest_session() -> SessionResponse | None:
         return _row_to_session(row, conn)
 
 
-# ── GET /sessions/{session_id} ────────────────────────────────────────────────
-
 @router.get("/{session_id}", response_model=SessionResponse)
 def get_session(session_id: str) -> SessionResponse:
     with get_db() as conn:
@@ -142,8 +138,6 @@ def get_session(session_id: str) -> SessionResponse:
             raise HTTPException(status_code=404, detail="Session not found")
         return _row_to_session(row, conn, include_documents=True)
 
-
-# ── DELETE /sessions/{session_id} ────────────────────────────────────────────
 
 @router.delete("/{session_id}", status_code=204)
 def delete_session(session_id: str) -> None:
@@ -171,8 +165,6 @@ def delete_session(session_id: str) -> None:
     cleanup_session_memory(session_id, MEMORIES_DIR)
 
 
-# ── GET /sessions/{session_id}/documents ─────────────────────────────────────
-
 @router.get("/{session_id}/documents", response_model=SessionDocumentsResponse)
 def list_session_documents(session_id: str) -> SessionDocumentsResponse:
     with get_db() as conn:
@@ -192,12 +184,6 @@ def list_session_documents(session_id: str) -> SessionDocumentsResponse:
             session_id=session_id,
             documents=[_row_to_document(r) for r in rows],
         )
-
-
-# ── GET /sessions/{session_id}/starter-questions ─────────────────────────────
-
-from app.schemas.starter import StarterQuestionsResponse  # noqa: E402
-from app.starter import generate_starter_questions  # noqa: E402
 
 
 @router.get(
@@ -236,15 +222,6 @@ def list_starter_questions(session_id: str) -> StarterQuestionsResponse:
 
     items = generate_starter_questions(session_id)
     return StarterQuestionsResponse(items=items)
-
-
-# ── POST /sessions/{session_id}/documents (file upload) ──────────────────────
-
-import uuid  # noqa: E402
-
-from fastapi import UploadFile, File  # noqa: E402
-
-from app.storage import create_document_dirs, save_uploaded_pdf  # noqa: E402
 
 
 @router.post("/{session_id}/documents", response_model=DocumentResponse, status_code=201)

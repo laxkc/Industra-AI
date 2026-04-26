@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import re
 
-# ── Tier 1 — preprocessing ──────────────────────────────────────────────────
 
 _FENCE_RE = re.compile(r"```(?:mermaid)?\s*\n?([\s\S]*?)```", re.I)
 _BOM_RE = re.compile(r"^[\ufeff\u200b\s]+")
@@ -74,8 +73,6 @@ def _preprocess(raw: str) -> tuple[str, list[str]]:
 
     return s.strip(), tags
 
-
-# ── Tier 2 — header ────────────────────────────────────────────────────────
 
 _KNOWN_DECLARATIONS = (
     "flowchart", "graph",
@@ -134,7 +131,6 @@ def _ensure_header(s: str, tags: list[str]) -> tuple[str, bool]:
     return s, False
 
 
-# ── Tier 3 — label sanitisation ────────────────────────────────────────────
 # Walk ``[…]`` ``{…}`` ``(…)`` ``\|…\|`` regions.  Inside each, escape
 # bare ``'`` → ``&apos;``, bare inner ``"`` → ``&quot;``, bare ``|`` → ``/``.
 # Properly-encoded entities pass through (idempotent).
@@ -212,8 +208,6 @@ def _sanitise_labels(s: str) -> tuple[str, list[str]]:
     # De-dupe tags — multi-region matches shouldn't surface ``escaped_label_apostrophe`` 30 times.
     return out, sorted(set(accumulated))
 
-
-# ── Tier 4 — structural gate ───────────────────────────────────────────────
 
 _NODE_ID_RE = re.compile(r"^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*[\[\{\(]")
 _EDGE_LINE_RE = re.compile(r"-->|---|==>|--[xo]|\bo--|\bx--")
@@ -350,8 +344,6 @@ NODE_CAPS: dict[str, int] = {
 }
 
 
-# ── Tier 5 — security scrub ────────────────────────────────────────────────
-
 _CLICK_DIRECTIVE_RE = re.compile(
     r"^(\s*click\s+\S+\s+)(\"?)([^\s\"]+)(\"?)(.*)$",
     re.M,
@@ -381,7 +373,6 @@ def _security_scrub(s: str) -> tuple[str, list[str]]:
     return s, tags
 
 
-# ── Tier 6 — auto-repair (sink pruning + leaf dedup) ───────────────────────
 # Stylistic bloat fixes that don't justify a retry — the prompt asks
 # the LLM not to do these but when it does, we can silently clean up.
 
@@ -464,7 +455,7 @@ def _autorepair(s: str) -> tuple[str, list[str]]:
     body = lines[1:]
     decls, inbound, outbound = _build_graph(body)
 
-    # ── Sink pruning ────────────────────────────────────────────────────
+    # Sink pruning
     sinks = {
         nid for nid, ins in inbound.items()
         if len(ins) >= _SINK_INBOUND_THRESHOLD
@@ -485,7 +476,7 @@ def _autorepair(s: str) -> tuple[str, list[str]]:
             tags.append(f"pruned_terminal_sink:{sink}")
         decls, inbound, outbound = _build_graph(body)
 
-    # ── Leaf dedup ──────────────────────────────────────────────────────
+    # Leaf dedup
     # Identify leaves (no outbound edges) and group by label text.
     leaves = {nid for nid in decls if not outbound.get(nid)}
     by_label: dict[str, list[str]] = {}
@@ -536,8 +527,6 @@ def _autorepair(s: str) -> tuple[str, list[str]]:
 
     return "\n".join([header, *body]), tags
 
-
-# ── Public entry point ─────────────────────────────────────────────────────
 
 def normalise_mermaid(
     raw: str,

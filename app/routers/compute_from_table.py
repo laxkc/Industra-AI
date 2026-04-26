@@ -35,8 +35,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/compute_from_table", tags=["compute"])
 
 
-# ── Rate limit (per-session, per-minute, in-process) ────────────────────────
-
 _RATE_LIMIT_WINDOW_S = 60.0
 _RATE_LIMIT_PER_WINDOW = 3
 _rate_log: dict[str, list[float]] = defaultdict(list)
@@ -52,8 +50,6 @@ def _rate_check(session_id: str) -> bool:
     bucket.append(now)
     return True
 
-
-# ── Request / response models ───────────────────────────────────────────────
 
 class ComputeRequest(BaseModel):
     session_id: str = Field(..., description="Source session (rate-limit key).")
@@ -84,8 +80,6 @@ class ComputeResponse(BaseModel):
     reasoning: str
     confidence: str  # "high" | "medium" | "low"
 
-
-# ── Claude tool schema ─────────────────────────────────────────────────────
 
 _COMPUTE_TOOL: dict = {
     "name": "compute_from_table",
@@ -160,8 +154,6 @@ def _build_user_prompt(body: ComputeRequest) -> str:
         lines.append(f"CONTEXT PAGES: {body.context_pages}")
     return "\n".join(lines)
 
-
-# ── Endpoint ───────────────────────────────────────────────────────────────
 
 @router.post("", response_model=ComputeResponse)
 async def compute_from_table(body: ComputeRequest) -> ComputeResponse:

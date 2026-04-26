@@ -98,7 +98,7 @@ def search_lexical(
         return []
 
     with get_db() as conn:
-        # ── Pass 1: strict AND via websearch_to_tsquery ───────────────────
+        # Pass 1: strict AND via websearch_to_tsquery
         rows = _run_fts(
             conn,
             "websearch_to_tsquery('english', %s)",
@@ -107,7 +107,7 @@ def search_lexical(
             top_k,
         )
 
-        # ── Pass 2: lenient OR fallback ───────────────────────────────────
+        # Pass 2: lenient OR fallback
         if not rows:
             or_q = _or_tsquery(query)
             if or_q:

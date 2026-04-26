@@ -38,8 +38,6 @@ from weaviate.classes.query import Filter
 from app.config import WEAVIATE_URL, WEAVIATE_COLLECTION
 
 
-# ── Result dataclass ──────────────────────────────────────────────────────────
-
 @dataclass
 class SearchHit:
     chunk_id: str
@@ -51,8 +49,6 @@ class SearchHit:
     image_path: str | None
     score: float
 
-
-# ── Collection management ─────────────────────────────────────────────────────
 
 def _get_client() -> weaviate.WeaviateClient:
     """Open a new Weaviate connection. Caller is responsible for closing it."""
@@ -103,8 +99,6 @@ def delete_document_chunks(document_id: str) -> None:
     finally:
         client.close()
 
-
-# ── Batch upsert ──────────────────────────────────────────────────────────────
 
 @dataclass
 class ChunkObject:
@@ -159,8 +153,6 @@ def upsert_chunks(objects: list[ChunkObject], batch_size: int = 100) -> int:
     finally:
         client.close()
 
-
-# ── Vector search ─────────────────────────────────────────────────────────────
 
 def search(
     query_vector: list[float],

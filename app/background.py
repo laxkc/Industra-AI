@@ -54,14 +54,14 @@ def run_ingestion_job(job_id: str, document_id: str, file_path: str | None) -> N
         _update_document_status(document_id, "failed", msg)
         return
 
-    # ── Start ─────────────────────────────────────────────────────────────────
+    # Start
     _update_job(job_id, "running", 5, "Starting ingestion")
     _update_document_status(document_id, "parsing")
 
     def progress_callback(percent: int, message: str) -> None:
         _update_job(job_id, "running", percent, message)
 
-    # ── Run orchestrator ──────────────────────────────────────────────────────
+    # Run orchestrator
     try:
         result = run_ingestion(
             document_id=document_id,

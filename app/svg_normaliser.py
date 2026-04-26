@@ -58,8 +58,6 @@ from html.parser import HTMLParser
 ET.register_namespace("", "http://www.w3.org/2000/svg")
 
 
-# ── Tier 1 — preprocessing helpers ──────────────────────────────────────────
-
 # Named HTML entities that XML strict-mode rejects.  Rewritten to
 # numeric references (which ARE valid XML).  Keep this list tight —
 # the goal is "fix Claude's common tics", not "build an HTML entity
@@ -135,8 +133,6 @@ def _preprocess(raw: str) -> tuple[str, list[str]]:
 
     return s, tags
 
-
-# ── Tier 3 — HTML-lenient fallback parser ──────────────────────────────────
 
 # Attribute-case map: HTML parsing lowercases everything, but SVG is
 # case-sensitive for a handful of camelCase attributes.  Rewrite these
@@ -310,8 +306,6 @@ def _html_fallback_parse(source: str) -> tuple[str | None, list[str]]:
     return _serialise(parser.root), ["html_fallback_used"]
 
 
-# ── Tier 4 — structural gate ────────────────────────────────────────────────
-
 _ALLOWED_PRIMITIVES = frozenset({
     "rect", "circle", "ellipse", "line", "polyline", "polygon", "path",
 })
@@ -355,8 +349,6 @@ def _structural_gate(root: ET.Element) -> tuple[bool, list[str]]:
         return False, tags
     return True, tags
 
-
-# ── Tier 5 — allow-list scrub ──────────────────────────────────────────────
 
 _ALLOWED_TAGS = frozenset({
     "svg", "g", "defs", "marker", "title", "desc",
@@ -413,8 +405,6 @@ def _scrub(root: ET.Element, tags: list[str]) -> None:
                 tags.append(f"stripped_attr:{parent.tag}:{local}")
                 del parent.attrib[name]
 
-
-# ── Public entry point ─────────────────────────────────────────────────────
 
 def normalise_svg(raw: str) -> tuple[str, list[str]]:
     """Tiered repair pipeline.  Returns ``(cleaned_svg, repair_tags)``.

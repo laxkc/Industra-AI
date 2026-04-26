@@ -20,8 +20,6 @@ from app.config import ANTHROPIC_API_KEY, ANTHROPIC_MODEL
 logger = logging.getLogger(__name__)
 
 
-# ── Client protocol ─────────────────────────────────────────────────────────
-
 class _ClientLike(Protocol):
     def tool_call(
         self,
@@ -48,8 +46,6 @@ class _ClientLike(Protocol):
         time_budget_s: float = 25.0,
     ) -> tuple[dict | None, str]: ...
 
-
-# ── Real Anthropic-backed client ────────────────────────────────────────────
 
 class _AnthropicClient:
     def __init__(self, api_key: str) -> None:
@@ -259,8 +255,6 @@ class _AnthropicClient:
         return None, "max_iters"
 
 
-# ── Module-level client switch ──────────────────────────────────────────────
-
 _client: _ClientLike | None = None
 _client_lock = threading.Lock()
 
@@ -281,8 +275,6 @@ def _get_client() -> _ClientLike:
             _client = _AnthropicClient(ANTHROPIC_API_KEY)
     return _client
 
-
-# ── Public helper ────────────────────────────────────────────────────────────
 
 def call_tool_use(
     system: str,

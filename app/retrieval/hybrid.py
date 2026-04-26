@@ -38,7 +38,6 @@ MODE_LEXICAL  = "lexical"
 VALID_MODES   = {MODE_HYBRID, MODE_SEMANTIC, MODE_LEXICAL}
 
 
-# ── Result dataclass (re-exported for backward compat) ────────────────────────
 # The dataclass itself now lives in ``app.services.retrieval.types`` so utility
 # modules (rerank, expand, tests) can import it without pulling in psycopg
 # or sentence-transformers.
@@ -53,8 +52,6 @@ __all__ = [
 ]
 
 
-# ── DB helper ─────────────────────────────────────────────────────────────────
-
 def _get_version_id(document_id: str) -> str | None:
     with get_db() as conn:
         row = conn.execute(
@@ -63,8 +60,6 @@ def _get_version_id(document_id: str) -> str | None:
         ).fetchone()
     return str(row["id"]) if row else None
 
-
-# ── RRF merge ─────────────────────────────────────────────────────────────────
 
 def rrf_merge(
     semantic_hits: list[SemanticHit],
@@ -138,8 +133,6 @@ def rrf_merge(
     return results
 
 
-# ── Phase D — chunk quality multiplier ─────────────────────────────────────
-
 # Conservative multipliers applied during RRF merge.  Values chosen to
 # nudge ordering on near-ties without dominating relevance — a clearly
 # more-relevant polluted chunk still wins over a loosely-relevant clean
@@ -180,7 +173,6 @@ def _chunk_quality_multiplier(*, chunk_type: str, text: str) -> float:
     return base
 
 
-# ── V2 helpers (query expansion + cross-encoder rerank) ──────────────────────
 #
 # The V2 retrieval path is activated per-call by passing ``use_v2=True`` *or*
 # by setting ``RETRIEVAL_V2_ENABLED`` in the environment.  The flag defaults
@@ -201,8 +193,6 @@ def _hybrid_once(
     lexical_hits = search_lexical(query, version_id, lexical_top_k)
     return semantic_hits, lexical_hits
 
-
-# ── Top-level retrieve() ──────────────────────────────────────────────────────
 
 def retrieve(
     query: str,

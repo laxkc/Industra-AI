@@ -1,7 +1,6 @@
 import os
 from pathlib import Path
 
-# ── Load .env manually (no external dependency) ──────────────────────────────
 _ENV_FILE = Path(__file__).parent.parent / ".env"
 if _ENV_FILE.exists():
     for _line in _ENV_FILE.read_text().splitlines():
@@ -12,13 +11,11 @@ if _ENV_FILE.exists():
             if not os.environ.get(_k):
                 os.environ[_k] = _val.strip()
 
-# ── Base paths ────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent
 REPO_ROOT = BASE_DIR.parent
 STORAGE_ROOT = REPO_ROOT / "storage"
 DOCUMENTS_DIR = STORAGE_ROOT / "documents"
 
-# ── Anthropic ─────────────────────────────────────────────────────────────────
 ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
 ANTHROPIC_MODEL: str = os.environ.get(
     "ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"
@@ -30,7 +27,6 @@ ANTHROPIC_MODEL: str = os.environ.get(
 # headroom on larger docs.
 INGEST_MAX_WORKERS: int = int(os.environ.get("INGEST_MAX_WORKERS", "2"))
 
-# ── Public-boundary auth + CORS ──────────────────────────────────────────────
 # When set, every non-/api/health request must carry X-API-Key.
 # Unset in dev → auth disabled.
 API_KEY_SECRET: str | None = os.environ.get("API_KEY_SECRET") or None
@@ -43,7 +39,6 @@ ALLOWED_ORIGINS: list[str] = [
     if o.strip()
 ]
 
-# ── Postgres + Redis + Weaviate ──────────────────────────────────────────────
 DATABASE_URL: str = os.environ.get(
     "DATABASE_URL",
     "postgresql://postgres:postgres@localhost:5432/prox",
@@ -53,11 +48,10 @@ WEAVIATE_URL: str = os.environ.get("WEAVIATE_URL", "http://localhost:8080")
 WEAVIATE_COLLECTION: str = os.environ.get("WEAVIATE_COLLECTION", "Chunks")
 SEARCH_BACKEND: str = "weaviate"
 
-# ── Turn trace (single structured JSONL per turn) ────────────────────────────
 TURN_TRACE_ENABLED: bool = True
 TURN_TRACE_PATH: str = str(BASE_DIR.parent / "logs" / "turn_trace.jsonl")
 
-# ── Feature flags ────────────────────────────────────────────────────────────
+
 def _env_bool(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name)
     if raw is None:
@@ -90,7 +84,6 @@ SVG_NORMALISER_ENABLED: bool = _env_bool("SVG_NORMALISER_ENABLED", default=False
 # tiers.  Default off.
 MERMAID_NORMALISER_ENABLED: bool = _env_bool("MERMAID_NORMALISER_ENABLED", default=False)
 
-# ── Anthropic memory tool (per docs.anthropic.com/.../tools/memory-tool) ────
 # Master kill switch — when ON, the responder's primary Claude call
 # registers the ``memory_20250818`` tool and runs in tool-loop mode so
 # Claude can ``view`` / ``create`` / ``str_replace`` etc. against a

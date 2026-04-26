@@ -21,8 +21,6 @@ from dataclasses import dataclass, field
 from app.database import get_db
 
 
-# ── Data class ────────────────────────────────────────────────────────────────
-
 @dataclass
 class Section:
     heading: str
@@ -34,8 +32,6 @@ class Section:
     def merged_content(self) -> str:
         return "\n\n".join(p for p in self.content_parts if p.strip())
 
-
-# ── Content builder (one page → text block) ──────────────────────────────────
 
 def _page_content(page_data: dict) -> str:
     """
@@ -74,8 +70,6 @@ def _page_content(page_data: dict) -> str:
 
     return "\n\n".join(parts)
 
-
-# ── Merge algorithm ───────────────────────────────────────────────────────────
 
 def _should_start_new_section(
     page_structured: dict,
@@ -141,8 +135,6 @@ def reconstruct_sections(pages: list[dict]) -> list[Section]:
     return sections
 
 
-# ── DB persistence ────────────────────────────────────────────────────────────
-
 def upsert_sections(version_id: str, sections: list[Section]) -> None:
     """
     Delete all existing sections for this version and insert fresh ones.
@@ -172,8 +164,6 @@ def upsert_sections(version_id: str, sections: list[Section]) -> None:
                 ),
             )
 
-
-# ── Result dataclass ──────────────────────────────────────────────────────────
 
 @dataclass
 class ReconstructionResult:

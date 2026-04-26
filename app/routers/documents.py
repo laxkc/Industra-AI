@@ -28,8 +28,6 @@ def _row_to_document(row: dict) -> DocumentResponse:
     )
 
 
-# ── GET /documents/{document_id} ─────────────────────────────────────────────
-
 @router.get("/{document_id}", response_model=DocumentResponse)
 def get_document(document_id: str) -> DocumentResponse:
     with get_db() as conn:
@@ -41,8 +39,6 @@ def get_document(document_id: str) -> DocumentResponse:
             raise HTTPException(status_code=404, detail="Document not found")
         return _row_to_document(row)
 
-
-# ── POST /documents/{document_id}/process ────────────────────────────────────
 
 @router.post("/{document_id}/process", response_model=ProcessResponse, status_code=202)
 def process_document(
@@ -93,8 +89,6 @@ def process_document(
     )
 
 
-# ── POST /documents/{document_id}/structure ──────────────────────────────────
-
 @router.post("/{document_id}/structure", response_model=ProcessResponse, status_code=202)
 def structure_document(
     document_id: str,
@@ -143,8 +137,6 @@ def structure_document(
     )
 
 
-# ── POST /documents/{document_id}/reconstruct ────────────────────────────────
-
 @router.post("/{document_id}/reconstruct", response_model=ProcessResponse, status_code=202)
 def reconstruct_document(
     document_id: str,
@@ -191,6 +183,8 @@ def reconstruct_document(
         status="queued",
         queue="reconstruction",
     )
+
+
 @router.post("/{document_id}/chunk", response_model=ProcessResponse, status_code=202)
 def chunk_document(
     document_id: str,
@@ -238,6 +232,8 @@ def chunk_document(
         status="queued",
         queue="chunking",
     )
+
+
 @router.get("/{document_id}/pages")
 def get_document_pages(document_id: str) -> list[dict]:
     """Return all structured page objects for a document (from disk)."""
@@ -255,8 +251,6 @@ def get_document_pages(document_id: str) -> list[dict]:
         raise HTTPException(status_code=404, detail="No pages found. Run ingestion first.")
     return pages
 
-
-# ── POST /documents/{document_id}/embed ──────────────────────────────────────
 
 @router.post("/{document_id}/embed", response_model=ProcessResponse, status_code=202)
 def embed_document(
@@ -306,8 +300,6 @@ def embed_document(
         queue="embedding",
     )
 
-
-# ── POST /documents/{document_id}/reset ──────────────────────────────────────
 
 @router.post("/{document_id}/reset", response_model=DocumentResponse)
 def reset_document(document_id: str) -> DocumentResponse:

@@ -133,8 +133,6 @@ def _phase_timeout(phase: str, document_id: str) -> int:
     return timeout
 
 
-# ── Per-phase helpers (run in thread pool) ───────────────────────────────────
-
 def _trigger_phase(phase: str, document_id: str) -> tuple[str, str | None, bool]:
     """
     Insert a job row (or attach to one already running), update document
@@ -212,8 +210,6 @@ def _poll_job(job_id: str) -> dict:
         raise RuntimeError(f"Job '{job_id}' disappeared from DB.")
     return dict(row)
 
-
-# ── Async phase runner ────────────────────────────────────────────────────────
 
 async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[str, None]:
     yield _sse("phase_start", {
@@ -293,8 +289,6 @@ async def _run_phase(phase: str, idx: int, document_id: str) -> AsyncGenerator[s
 
     raise RuntimeError(f"Phase '{phase}' timed out after {timeout_secs}s.")
 
-
-# ── Route ─────────────────────────────────────────────────────────────────────
 
 @router.get("/sessions/{session_id}/documents/{document_id}/process-stream")
 async def process_stream(

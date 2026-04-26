@@ -19,13 +19,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer
 
-# ── Constants ─────────────────────────────────────────────────────────────────
 
 MODEL_NAME = "BAAI/bge-m3"
 BATCH_SIZE = 32        # safe for CPU; increase to 64+ if GPU available
 EMBEDDING_DIM = 1024
 
-# ── Singleton ─────────────────────────────────────────────────────────────────
 
 _lock = threading.Lock()
 _instance: "EmbeddingModel | None" = None

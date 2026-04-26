@@ -52,12 +52,12 @@ def run_reconstruct(
 
     _progress(50, f"Found {total_sections} sections — persisting to DB…")
 
-    # ── Step 4: persist to sections table ────────────────────────────────────
+    # Step 4: persist to sections table
     upsert_sections(version_id, sections)
 
     _progress(85, "Updating document status…")
 
-    # ── Step 5: update document status ───────────────────────────────────────
+    # Step 5: update document status
     with get_db() as conn:
         conn.execute(
             "UPDATE documents SET status = 'reconstructed', updated_at = NOW() WHERE id = %s",

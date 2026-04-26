@@ -26,7 +26,6 @@ Each chunk carries:
 
 from dataclasses import dataclass, field
 
-# ── Token / character budget ──────────────────────────────────────────────────
 
 MAX_CHARS = 3200      # ~800 tokens
 OVERLAP_CHARS = 200   # ~50 tokens
@@ -34,7 +33,6 @@ OVERLAP_CHARS = 200   # ~50 tokens
 # Minimum chars before we bother emitting a text chunk
 MIN_CHARS = 40
 
-# ── Chunk-type constants ──────────────────────────────────────────────────────
 # Centralised so callers (tests, retrieval filters, Weaviate schema) share one truth.
 
 CHUNK_TEXT                  = "text"
@@ -56,8 +54,6 @@ ALL_CHUNK_TYPES: frozenset[str] = frozenset({
 })
 
 
-# ── Dataclass ─────────────────────────────────────────────────────────────────
-
 @dataclass
 class Chunk:
     chunk_type: str
@@ -67,8 +63,6 @@ class Chunk:
     image_path: str | None = None
     metadata: dict = field(default_factory=dict)
 
-
-# ── Text splitter (character-level with overlap) ──────────────────────────────
 
 def _split_text(text: str) -> list[str]:
     """
@@ -95,8 +89,6 @@ def _split_text(text: str) -> list[str]:
 
     return segments if segments else [text[:MAX_CHARS]]
 
-
-# ── Per-page chunk builder ────────────────────────────────────────────────────
 
 def _pick_image_path(page_data: dict, fig_index: int | None = None) -> str | None:
     """
@@ -198,7 +190,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
 
     chunks: list[Chunk] = []
 
-    # ── 1. Raw text ───────────────────────────────────────────────────────────
+    # 1. Raw text
     raw_text = page_data.get("raw_text", "").strip()
     if raw_text and len(raw_text) >= MIN_CHARS:
         for i, segment in enumerate(_split_text(raw_text)):
@@ -215,7 +207,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
                 },
             ))
 
-    # ── 2. Steps block ────────────────────────────────────────────────────────
+    # 2. Steps block
     steps = structured.get("steps") or []
     if steps:
         steps_text = "\n".join(steps)
@@ -232,7 +224,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
             },
         ))
 
-    # ── 3. Figure chunks ──────────────────────────────────────────────────────
+    # 3. Figure chunks
     figures = structured.get("figures") or []
     for fig_idx, fig in enumerate(figures):
         description = fig.get("description", "").strip()
@@ -263,7 +255,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
             },
         ))
 
-    # ── 4. Troubleshooting rows (one chunk per row) ───────────────────────────
+    # 4. Troubleshooting rows (one chunk per row)
     table_rows = structured.get("table_rows") or []
     for row_idx, row in enumerate(table_rows):
         if not isinstance(row, dict):
@@ -286,7 +278,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
             },
         ))
 
-    # ── 5. Specs / settings tables (one chunk per table) ──────────────────────
+    # 5. Specs / settings tables (one chunk per table)
     tables = structured.get("tables") or []
     for table_idx, table in enumerate(tables):
         if not isinstance(table, dict):
@@ -315,7 +307,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
             },
         ))
 
-    # ── 6. Safety / warning callouts (one chunk per callout, verbatim) ────────
+    # 6. Safety / warning callouts (one chunk per callout, verbatim)
     warnings = structured.get("warnings") or []
     for w_idx, warn in enumerate(warnings):
         if isinstance(warn, str):
@@ -342,7 +334,7 @@ def chunks_for_page(page_data: dict) -> list[Chunk]:
             },
         ))
 
-    # ── 7. Legacy one-liner table chunk (back-compat only) ────────────────────
+    # 7. Legacy one-liner table chunk (back-compat only)
     # Emit only when the new structured.tables[] list is empty so we don't
     # duplicate content for upgraded pages.
     if not tables and structured.get("has_table") and structured.get("table_description"):

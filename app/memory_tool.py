@@ -51,16 +51,12 @@ from anthropic.types.beta import (
 logger = logging.getLogger(__name__)
 
 
-# ── Constants ──────────────────────────────────────────────────────────────
-
 MAX_FILE_BYTES = 10 * 1024            # 10 KB per file
 MAX_TOTAL_BYTES = 50 * 1024           # 50 KB per session
 MAX_FILE_LINES = 999_999              # per docs
 EXCLUDED_NAMES = {"node_modules"}     # per docs
 LINE_NUMBER_WIDTH = 6                 # right-aligned, space-padded, per docs
 
-
-# ── Public entry point ─────────────────────────────────────────────────────
 
 class SessionMemoryTool(BetaAbstractMemoryTool):
     """File-system backend scoped to a single session.
@@ -87,7 +83,7 @@ class SessionMemoryTool(BetaAbstractMemoryTool):
         self._memories_root = memories_root.resolve()
         self._writes_enabled = writes_enabled
 
-    # ── Path safety ────────────────────────────────────────────────────────
+    # Path safety
 
     def _resolve_safe(self, path: str) -> Path:
         """Map an Anthropic-style ``/memories/...`` path to a real disk
@@ -132,7 +128,7 @@ class SessionMemoryTool(BetaAbstractMemoryTool):
             return "Error: memory writes are disabled (SESSION_MEMORY_WRITE_ENABLED=False)."
         return None
 
-    # ── Commands ───────────────────────────────────────────────────────────
+    # Commands
 
     def view(self, command: BetaMemoryTool20250818ViewCommand) -> str:
         try:
@@ -260,7 +256,7 @@ class SessionMemoryTool(BetaAbstractMemoryTool):
         old.rename(new)
         return f"Successfully renamed {command.old_path} to {command.new_path}"
 
-    # ── Format helpers ─────────────────────────────────────────────────────
+    # Format helpers
 
     def _format_dir_listing(self, displayed_path: str, target: Path) -> str:
         """Per docs: header + size + path lines, tab-separated, up to 2
@@ -325,8 +321,6 @@ class SessionMemoryTool(BetaAbstractMemoryTool):
             + "\n".join(body_lines)
         )
 
-
-# ── Module-level helpers ───────────────────────────────────────────────────
 
 def _human_size(n: int) -> str:
     """Tab-friendly human-readable size: ``5.5K`` / ``1.2M`` / ``123``."""

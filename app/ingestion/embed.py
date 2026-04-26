@@ -13,8 +13,6 @@ from app.retrieval.weaviate_store import (
 )
 
 
-# ── DB helpers ────────────────────────────────────────────────────────────────
-
 def _load_chunks(document_id: str, version_id: str) -> list[dict]:
     """Return all chunk rows for this document version as plain dicts."""
     with get_db() as conn:
@@ -31,8 +29,6 @@ def _load_chunks(document_id: str, version_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# ── Result dataclass ──────────────────────────────────────────────────────────
-
 @dataclass
 class EmbeddingResult:
     document_id: str
@@ -41,8 +37,6 @@ class EmbeddingResult:
     embedded_chunks: int
     embedding_dim: int
 
-
-# ── Main orchestrator ─────────────────────────────────────────────────────────
 
 def run_embed(
     document_id: str,
@@ -77,24 +71,24 @@ def run_embed(
     model = get_model()
     _progress(20, f"Model ready (dim={model.dimension}) — generating embeddings…")
 
-    # ── Step 4: embed all chunk texts ─────────────────────────────────────────
+    # Step 4: embed all chunk texts
     texts = [c["text"] for c in chunks]
     vectors = model.embed_texts(texts)
     # vectors is list[list[float]], same order as chunks
 
     _progress(70, "Embeddings done — ensuring Weaviate collection…")
 
-    # ── Step 5: ensure Weaviate collection exists ─────────────────────────────
+    # Step 5: ensure Weaviate collection exists
     ensure_collection()
 
     _progress(73, "Removing existing vectors for this document…")
 
-    # ── Step 6: delete old vectors (idempotent) ───────────────────────────────
+    # Step 6: delete old vectors (idempotent)
     delete_document_chunks(document_id)
 
     _progress(76, f"Indexing {total} chunks into Weaviate…")
 
-    # ── Step 7: build ChunkObjects and batch-upsert ───────────────────────────
+    # Step 7: build ChunkObjects and batch-upsert
     objects = [
         ChunkObject(
             chunk_id=str(c["id"]),
@@ -113,7 +107,7 @@ def run_embed(
 
     _progress(90, "Updating document status…")
 
-    # ── Step 8: update document status ───────────────────────────────────────
+    # Step 8: update document status
     with get_db() as conn:
         conn.execute(
             "UPDATE documents SET status = 'embedded', updated_at = NOW() WHERE id = %s",

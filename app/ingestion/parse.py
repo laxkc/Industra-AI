@@ -62,18 +62,18 @@ def run_parse(
     total_pages = get_page_count(pdf_path)
     _progress(10, f"PDF opened — {total_pages} pages found")
 
-    # ── Text extraction (10% → 45%) ──────────────────────────────────────────
+    # Text extraction (10% → 45%)
     _progress(10, "Extracting text…")
     text_results = extract_text_from_pdf(pdf_path)
     _progress(45, f"Text extracted from {total_pages} pages")
 
-    # ── Image extraction (45% → 80%) ─────────────────────────────────────────
+    # Image extraction (45% → 80%)
     _progress(45, "Extracting images…")
     img_dir = images_dir(document_id)
     image_results = extract_images_from_pdf(pdf_path, img_dir)
     _progress(80, "Images extracted")
 
-    # ── Assemble + write per-page JSON (80% → 95%) ───────────────────────────
+    # Assemble + write per-page JSON (80% → 95%)
     _progress(80, "Assembling page data…")
 
     # Build lookup maps keyed by page_number

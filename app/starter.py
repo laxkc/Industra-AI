@@ -208,8 +208,6 @@ def _heuristic_starter_questions(session_id: str) -> list[StarterQuestion]:
     return items
 
 
-# ── Tier-b: LLM polish ─────────────────────────────────────────────────────────
-
 _POLISH_TOOL: dict = {
     "name": "polished_starters",
     "description": (
@@ -334,8 +332,6 @@ def _polish_with_llm(items: list[StarterQuestion]) -> list[StarterQuestion]:
         it.model_copy(update={"text": polished_texts[i]}) for i, it in enumerate(items)
     ]
 
-
-# ── Public entry point ────────────────────────────────────────────────────────
 
 def generate_starter_questions(session_id: str) -> list[StarterQuestion]:
     """Four starter prompts tailored to the session's embedded docs.

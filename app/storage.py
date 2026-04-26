@@ -21,8 +21,6 @@ from pathlib import Path
 from app.config import DOCUMENTS_DIR
 
 
-# ── Directory helpers ─────────────────────────────────────────────────────────
-
 def document_dir(document_id: str) -> Path:
     return DOCUMENTS_DIR / document_id
 
@@ -51,8 +49,6 @@ def screenshot_path(document_id: str, page_number: int) -> Path:
     return images_dir(document_id) / f"page_{page_number:03d}_screenshot.png"
 
 
-# ── Lifecycle ─────────────────────────────────────────────────────────────────
-
 def create_document_dirs(document_id: str) -> None:
     """Create all subdirectories for a document on upload."""
     pages_dir(document_id).mkdir(parents=True, exist_ok=True)
@@ -65,8 +61,6 @@ def delete_document_dirs(document_id: str) -> None:
     if target.exists():
         shutil.rmtree(target)
 
-
-# ── File operations ───────────────────────────────────────────────────────────
 
 def save_uploaded_pdf(document_id: str, file_bytes: bytes) -> Path:
     """Write the raw uploaded PDF bytes to disk and return the path."""

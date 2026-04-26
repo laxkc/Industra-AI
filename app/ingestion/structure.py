@@ -31,8 +31,6 @@ from app.storage import list_page_jsons, page_json_path
 MAX_WORKERS = INGEST_MAX_WORKERS
 
 
-# ── Document version helpers ──────────────────────────────────────────────────
-
 def create_document_version(document_id: str, storage_root: str) -> str:
     """
     Insert a document_version row and return its id.
@@ -66,8 +64,6 @@ def get_existing_version(document_id: str) -> str | None:
         ).fetchone()
     return str(row["id"]) if row else None
 
-
-# ── Page DB persistence ───────────────────────────────────────────────────────
 
 def _structured_to_markdown(structured: dict, page_data: dict) -> str:
     """
@@ -179,8 +175,6 @@ def _upsert_page_row(version_id: str, structured: dict, page_data: dict) -> None
         )
 
 
-# ── Result dataclass ──────────────────────────────────────────────────────────
-
 @dataclass
 class StructuringResult:
     document_id: str
@@ -190,8 +184,6 @@ class StructuringResult:
     parse_failed: int
     new_sections_found: int
 
-
-# ── Main orchestrator ─────────────────────────────────────────────────────────
 
 def run_structure(
     document_id: str,
@@ -205,7 +197,7 @@ def run_structure(
 
     _progress(5, "Creating document version…")
 
-    # ── Create or reuse document version ────────────────────────────────────
+    # Create or reuse document version
     version_id = get_existing_version(document_id)
     if not version_id:
         storage_root = str(DOCUMENTS_DIR / document_id)
@@ -213,7 +205,7 @@ def run_structure(
 
     _progress(8, "Loading parsed pages…")
 
-    # ── Load parsed page JSONs ──────────────────────────────────────────────
+    # Load parsed page JSONs
     pages = list_page_jsons(document_id)
     if not pages:
         raise RuntimeError(f"No page JSONs found for document {document_id}. Document must be parsed first.")
@@ -225,7 +217,7 @@ def run_structure(
 
     _progress(10, f"Starting structuring — {total} pages")
 
-    # ── Step 3a: fan-out — submit all pages to the thread pool ────────────────
+    # Step 3a: fan-out — submit all pages to the thread pool
     # futures_by_index[i] maps original page index → Future[StructuredPage]
     # so we can collect results in page order after all calls complete.
     futures_by_index: dict[int, Future] = {}
@@ -234,7 +226,7 @@ def run_structure(
         for i, page_data in enumerate(pages):
             futures_by_index[i] = executor.submit(structure_page, page_data)
 
-        # ── Step 3b: report progress as futures complete (main thread only) ──
+        # Step 3b: report progress as futures complete (main thread only)
         # as_completed yields each future the moment it finishes — this drives
         # the progress bar without waiting for the slowest page to block others.
         completed_count = 0
@@ -245,7 +237,7 @@ def run_structure(
 
     # executor.__exit__ above blocks until every future is done before we proceed.
 
-    # ── Step 3c: collect results in original page order, then write ───────────
+    # Step 3c: collect results in original page order, then write
     # All futures are already resolved — .result() returns immediately.
     # Writing in original order ensures page_number sequence is preserved in DB.
     for i, page_data in enumerate(pages):
@@ -260,17 +252,17 @@ def run_structure(
             if structured.is_new_section:
                 new_sections += 1
 
-        # ── Enrich on-disk page JSON (additive — parse fields preserved) ──
+        # Enrich on-disk page JSON (additive — parse fields preserved)
         page_data["structured"] = structured_dict
         dest = page_json_path(document_id, page_number)
         dest.write_text(json.dumps(page_data, ensure_ascii=False, indent=2))
 
-        # ── Persist to DB pages table ─────────────────────────────────────────
+        # Persist to DB pages table
         _upsert_page_row(version_id, structured_dict, page_data)
 
     _progress(92, "Finalising…")
 
-    # ── Step 4: update document status to structured ──────────────────────────
+    # Step 4: update document status to structured
     with get_db() as conn:
         conn.execute(
             "UPDATE documents SET status = 'structured', updated_at = NOW() WHERE id = %s",

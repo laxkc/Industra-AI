@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# ── Allowed enum values (single source of truth) ─────────────────────────────
 
 PAGE_TYPES: frozenset[str] = frozenset({
     "cover", "toc", "safety", "specs",
@@ -24,8 +23,6 @@ SEVERITIES: frozenset[str] = frozenset({"note", "caution", "warning", "danger"})
 # table_type values — anything else falls back to "other".
 TABLE_TYPES: frozenset[str] = frozenset({"specs", "settings", "troubleshooting", "other"})
 
-
-# ── Dataclasses ──────────────────────────────────────────────────────────────
 
 @dataclass
 class FigureData:
@@ -125,8 +122,6 @@ class StructuredPage:
             "model": self.model,
         }
 
-
-# ── Pure parsers (no I/O, no model calls) ────────────────────────────────────
 
 def parse_table_rows(data: dict, page_number: int) -> list[TableRowData]:
     """Extract and validate troubleshooting row objects.  Silently drops malformed rows."""

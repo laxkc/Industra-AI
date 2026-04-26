@@ -28,8 +28,6 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.config import API_KEY_SECRET
 
 
-# ── API-key middleware ──────────────────────────────────────────────────────
-
 _PUBLIC_PATHS: frozenset[str] = frozenset({"/api/health"})
 
 
@@ -59,8 +57,6 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
 
         return await call_next(request)
 
-
-# ── Error-envelope handlers ─────────────────────────────────────────────────
 
 _CODE_BY_STATUS: dict[int, str] = {
     400: "bad_request",
