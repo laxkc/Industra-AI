@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from app import claude as claude_mod, config as _cfg
-from app.memory_tool import SessionMemoryTool
+from app.claude.memory_tool import SessionMemoryTool
 
 
 # ── Recording fake client ──────────────────────────────────────────────────
@@ -193,6 +193,6 @@ def test_session_delete_cleans_up_memory_directory(tmp_path):
     (tmp_path / sid / "secret.md").write_text("data")
     assert (tmp_path / sid).exists()
 
-    from app.memory_tool import cleanup_session_memory
+    from app.claude.memory_tool import cleanup_session_memory
     cleanup_session_memory(sid, tmp_path)
     assert not (tmp_path / sid).exists()

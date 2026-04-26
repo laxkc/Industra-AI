@@ -9,6 +9,13 @@ Multimodal RAG agent for the [Vulcan OmniPro 220](https://www.harborfreight.com/
 - **Per-session memory** — *"I have the 240V model, prefer compact answers"* is remembered across follow-up turns (via Anthropic's official Memory tool).
 - **Three-layer fallback** — every query returns *something*, even when the model + memory loop both fail.
 
+## Prerequisites
+
+- **Docker** (Compose v2) — runs Postgres, Redis, Weaviate, and Weaviate's vectorizer sidecar
+- **Node.js 20+** — Next.js 16 requirement
+- **uv** — Python package manager. Install: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **Anthropic API key** — get one at [console.anthropic.com](https://console.anthropic.com)
+
 ## Quickstart
 
 Two minutes from clone to chat.
@@ -21,7 +28,7 @@ cd prox-challenge
 cp .env.example .env
 # then edit .env: paste ANTHROPIC_API_KEY=sk-ant-...
 
-# 2. Start Postgres + Redis + Weaviate
+# 2. Start Postgres + Redis + Weaviate (+ model2vec sidecar)
 docker compose up -d
 
 # 3. Backend (FastAPI on :8000)
@@ -138,18 +145,18 @@ app/                FastAPI backend, responder, normalisers, memory tool
   rate_limit.py     Shared 429 circuit breaker for Claude calls
 web/                Next.js 15 frontend, shadcn UI, conversation reducer
 docs/               Architecture, API contract, dev-run guide, Postman collection
-tests/              356 backend tests (pytest)
+tests/              381 backend tests (pytest)
 files/              Sample manuals (Vulcan OmniPro 220 owner's manual + quick-start)
 storage/
   documents/        Uploaded PDFs + extracted page images
   memories/         Per-session memory tool directory
-docker-compose.yml  Postgres + Redis + Weaviate
+docker-compose.yml  Postgres + Redis + Weaviate (+ model2vec sidecar)
 ```
 
 ## Testing
 
 ```bash
-uv run pytest              # 356 backend tests
+uv run pytest              # 381 backend tests
 cd web && npm test         # 543 frontend tests
 cd web && npx playwright test   # end-to-end
 ```
@@ -173,7 +180,7 @@ cd web && npx playwright test   # end-to-end
 | Lexical search | Postgres `tsvector` |
 | Frontend | Next.js 15 · React · shadcn/ui · Mermaid 11 · zustand |
 | Diagrams | Hand-drawn SVG (zoom/pan via viewBox) + Mermaid for flowcharts |
-| Tests | pytest (356) · jest (543) · playwright |
+| Tests | pytest (381) · jest (543) · playwright |
 
 ## Known behaviors
 

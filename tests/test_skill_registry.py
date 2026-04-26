@@ -113,9 +113,8 @@ def test_meta_skills_match_responder_calls():
     Otherwise a missing meta skill could slip past the startup
     assertion."""
     import re
-    responder_src = (
-        Path(__file__).resolve().parents[1] / "app" / "responder.py"
-    ).read_text()
+    responder_pkg = Path(__file__).resolve().parents[1] / "app" / "responder"
+    responder_src = "\n".join(p.read_text() for p in sorted(responder_pkg.glob("*.py")))
 
     # Match literal ``"skill_name.md"`` string arguments to get_skill.
     called = set(re.findall(

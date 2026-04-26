@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from app.memory_tool import (
+from app.claude.memory_tool import (
     MAX_FILE_BYTES,
     MAX_TOTAL_BYTES,
     SessionMemoryTool,

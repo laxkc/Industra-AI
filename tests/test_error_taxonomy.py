@@ -20,25 +20,29 @@ import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _API_MD = _REPO_ROOT / "docs" / "api.md"
-_RESPONDER = _REPO_ROOT / "app" / "responder.py"
+_RESPONDER_PKG = _REPO_ROOT / "app" / "responder"
 
 
 # ── Pull every ``code=...`` from the responder ────────────────────────────
 
+def _responder_source() -> str:
+    """Concatenate every Python source file in the responder package so the
+    error-code scan covers all the modules the file split into."""
+    return "\n".join(p.read_text() for p in sorted(_RESPONDER_PKG.glob("*.py")))
+
+
 def _emitted_codes() -> set[str]:
-    """Scan responder.py for every literal ``code="..."`` argument to
-    ``_ev("error", ...)``.  Returns the unique set."""
-    src = _RESPONDER.read_text()
-    return set(re.findall(r'code\s*=\s*"([a-z_]+)"', src))
+    """Scan the responder package for every literal ``code="..."`` argument
+    to ``_ev("error", ...)``.  Returns the unique set."""
+    return set(re.findall(r'code\s*=\s*"([a-z_]+)"', _responder_source()))
 
 
 def _emitted_reasons() -> set[str]:
-    """Scan responder.py for every literal ``reason="..."`` argument.
+    """Scan the responder package for every literal ``reason="..."`` argument.
     Not every reason is in the docs (there's a note saying "for
     telemetry only"), but we still assert it's a plausible string
     (no dashes, no spaces)."""
-    src = _RESPONDER.read_text()
-    return set(re.findall(r'reason\s*=\s*"([a-z_]+)"', src))
+    return set(re.findall(r'reason\s*=\s*"([a-z_]+)"', _responder_source()))
 
 
 # ── Pull every documented code from api.md §13.1 ──────────────────────────

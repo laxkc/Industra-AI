@@ -161,7 +161,7 @@ def delete_session(session_id: str) -> None:
     # Memory tool storage lives outside Postgres — clean up the
     # per-session directory so file leftovers don't accumulate.
     from app.config import MEMORIES_DIR
-    from app.memory_tool import cleanup_session_memory
+    from app.claude.memory_tool import cleanup_session_memory
     cleanup_session_memory(session_id, MEMORIES_DIR)
 
 
