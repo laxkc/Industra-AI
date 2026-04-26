@@ -268,7 +268,17 @@ def test_answer_turn_uses_diagram_artifact_type_in_context(
     """Diagram intent with a successful SVG → the suggest_next
     context reflects that, so the skill can propose
     diagram-specific follow-ups."""
+    # Phase C evidence-reroute: diagram stays diagram only when a
+    # figure/table chunk is in retrieval.
+    from app.retrieval import RetrievalResult
     _mock_pipeline(monkeypatch, [
+        RetrievalResult(
+            chunk_id="f1", chunk_type="figure", page_number=22,
+            section_heading="Basic Wire Welding Technique",
+            text="Figure fig_22_1: push-angle diagram.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
         _build_hit(22, "Basic Wire Welding Technique", "Push angle 0-15°."),
     ])
     client = capturing_client([

@@ -110,3 +110,25 @@ Retrieved evidence contains documented data points for the quantity?
 - Don't invent option values ("480V" for a 120V/240V machine).
 - Don't emit formulas the frontend can't evaluate. The `lookup.strategy` must be one of `exact` / `interpolate_linear` / `nearest_documented`.
 - Don't combine multiple outputs in one calculator. Single output per turn — use the configurator for multi-output.
+
+## When the evidence can't support a full calculator
+
+If the retrieved evidence has ONE documented data point (or scattered numbers without a clean two-column table), **do not refuse**. Instead:
+
+- Set ``artifact_type: "text"``.
+- Set ``artifact_payload: null``.
+- In ``answer_text``, state the numeric value(s) you found and the conditions under which they apply ("at 240 V input, 200 A gives 30% duty cycle — page 18"). Call out the missing dimensions explicitly ("the manual doesn't document this combination at 120 V").
+- Add one ``citations`` entry per numeric fact; ``page`` mandatory.
+- Set ``confidence_band`` to ``"low"``.
+- Never extrapolate numeric values. Never invent a data point.
+
+Example degraded output:
+
+```
+The manual documents duty cycle at 200 A on 240 V as 30% (page 18).
+120 V operating points at the same amperage aren't listed — the
+curve there tops out at 140 A. For a formula-based estimate outside
+the documented range, see the duty-cycle formula on page 19.
+```
+
+Prefer this shape over any refusal when even partial data exists.

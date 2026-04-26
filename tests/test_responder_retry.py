@@ -71,12 +71,22 @@ def _mock_retrieval(monkeypatch):
     from app import retrieval as _r
     from app.retrieval import RetrievalResult
 
+    # Phase C evidence-reroute: diagram-intent tests here need a
+    # figure chunk to keep the intent intact.  Include both so the
+    # same mock works whether the test exercises text or diagram paths.
     hits = [
+        RetrievalResult(
+            chunk_id="f1", chunk_type="figure", page_number=7,
+            section_heading="Specs",
+            text="Figure fig_7_1: Schematic placeholder for tests.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
         RetrievalResult(
             chunk_id="c1", chunk_type="text", page_number=7,
             section_heading="Specs", text="Duty cycle 25% at 200 A.",
             rrf_score=0.9, image_path=None,
-            semantic_rank=1, lexical_rank=1,
+            semantic_rank=2, lexical_rank=2,
         ),
     ]
     def _fake_retrieve(*args, **kwargs):  # signature-tolerant

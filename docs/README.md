@@ -1,4 +1,4 @@
-# Industra AI docs
+# Prox docs
 
 Four things:
 
@@ -9,4 +9,6 @@ Four things:
 | [`dev-run.md`](dev-run.md) | How to start the stack locally |
 | [`postman/`](postman/) | Postman collection + environment for poking the API |
 
+
+Everything else was deleted on 2026-04-21 as part of the flatten refactor.
 Historical planning docs and dead handoffs live in `git log docs/`.

@@ -146,9 +146,10 @@ def _persist_turn(session_id: str, document_id: str | None, question: str, resul
         else:
             status = "answered"
             agent_source = {
-                "primary":   "responder",
-                "no_memory": "responder_no_memory",
-                "template":  "responder_template",
+                "primary":       "responder",
+                "no_memory":     "responder_no_memory",
+                "template":      "responder_template",
+                "text_degraded": "responder_text_degraded",
             }.get(getattr(result, "layer_used", "primary"), "responder")
         # ``error_code`` is set on genuine failures OR when the
         # templated fallback fired (so dashboards can group on it).

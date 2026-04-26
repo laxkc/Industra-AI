@@ -124,17 +124,17 @@ def test_no_stray_docs_without_emission():
     the frontend already handles it and we're documenting ahead of
     the backend rollout."""
     reserved_future: set[str] = {
-        # R-5 scaffolds this for future non-text intents whose
-        # output_type isn't diagram_*.  No current intent triggers
-        # this path (diagram is the only non-text output today), but
-        # the frontend toast copy is already agreed.
+        # Artifact-intent R-5 rejections now degrade into the Layer-3
+        # templated fallback rather than emitting an ``error`` event.
+        # The codes stay documented because the frontend still has UI
+        # copy for them in case a defensive path ever fires (e.g. the
+        # template itself produces empty output).
         "artifact_empty_after_normalise",
-        # W-21 (guaranteed-answer pipeline): the responder's Layer 3
-        # templated fallback absorbs what used to be llm_unavailable.
-        # The code stays documented as defence-in-depth — the only path
-        # that would still emit it is a Layer-3 string-formatting bug,
-        # which is functionally unreachable.  Frontend copy stays
-        # ready in case the defensive path ever fires.
+        "diagram_generation_failed",
+        "flowchart_generation_failed",
+        # The responder's Layer-3 templated fallback absorbs what used
+        # to be llm_unavailable.  Keep the code documented as
+        # defence-in-depth.
         "llm_unavailable",
     }
     emitted = _emitted_codes()

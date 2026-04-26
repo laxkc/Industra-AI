@@ -168,3 +168,34 @@ def test_verify_clears_cache_so_filesystem_changes_are_seen(tmp_path, monkeypatc
         (tmp_dir / meta).write_text("---\nname: m\n---\nbody\n")
     missing = verify_skill_registry(fake_map)
     assert missing == []
+
+
+# ── Phase B — artifact skills must carry the degrade-to-text clause ──
+
+def test_artifact_skills_have_degrade_to_text_clause():
+    """Every artifact skill prompt must tell Claude how to fall back to
+    a grounded text answer when the artifact can't be produced.
+    Without this clause the model either refuses outright or produces
+    a malformed artifact that R-5 rejects.  Phase B guarantees the
+    clause exists in all four artifact skills."""
+    skill_dir = Path(__file__).parent.parent / "app" / "skills"
+    artifact_skills = [
+        "generate_configurator.md",
+        "generate_calculator.md",
+        "generate_diagram.md",
+        "generate_flowchart.md",
+    ]
+    for fname in artifact_skills:
+        body = (skill_dir / fname).read_text()
+        # The heading text we insert in each skill.
+        assert "When the evidence can't support" in body, (
+            f"{fname}: missing Phase B 'When the evidence can't support' section"
+        )
+        # Each clause must tell Claude to set artifact_type to text.
+        assert 'artifact_type: "text"' in body, (
+            f"{fname}: degrade clause must instruct artifact_type=text"
+        )
+        # Each clause must require citations on the degraded answer.
+        assert "citations" in body.lower(), (
+            f"{fname}: degrade clause must require citations"
+        )

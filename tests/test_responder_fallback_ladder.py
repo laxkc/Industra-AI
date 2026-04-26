@@ -222,6 +222,21 @@ def test_layer3_for_diagram_intent_degrades_to_text(
     """Diagram intent that exhausts both Claude paths gets a text
     apology + retry CTA, not a fabricated SVG."""
     _mock_pipeline(monkeypatch)
+    # Phase C evidence-reroute needs a figure chunk to keep the
+    # diagram intent intact; otherwise the reroute flips to question
+    # and the diagram-specific template never fires.
+    from app import retrieval as _r
+    import app.responder as _resp
+    from app.retrieval import RetrievalResult
+    hits_with_figure = [RetrievalResult(
+        chunk_id="f1", chunk_type="figure", page_number=7,
+        section_heading="Specs",
+        text="Figure fig_7_1: diagram placeholder.",
+        rrf_score=0.95, image_path=None,
+        semantic_rank=1, lexical_rank=1,
+    )]
+    monkeypatch.setattr(_r, "retrieve", lambda *a, **kw: list(hits_with_figure))
+    monkeypatch.setattr(_resp, "retrieve", lambda *a, **kw: list(hits_with_figure))
     install_client(
         intent_response=_good_intent("diagram"),
         with_memory_response=(None, "max_iters"),
@@ -235,6 +250,41 @@ def test_layer3_for_diagram_intent_degrades_to_text(
     text = result.response.answer_text
     assert "diagram" in text.lower()
     assert "Retry" in text or "retry" in text.lower()
+
+
+# ── Fix C — memory loop text-only-final is recovered, not discarded ──────
+
+def test_text_only_final_memory_loop_yields_layer1_answer(
+    install_client, memory_on, monkeypatch,
+):
+    """When the memory loop ends with text blocks instead of a
+    submit_response tool_use, the text is wrapped as a synthetic
+    Layer-1 answer rather than falling through to Layer 2.  Zero
+    extra Claude calls get made."""
+    _mock_pipeline(monkeypatch)
+    synthetic = {
+        "answer_text":      "The manual covers duty cycle on pages 18–19.",
+        "artifact_type":    "text",
+        "artifact_payload": None,
+        "citations":        [],
+        "confidence_band":  "low",
+        "safety_notes":     [],
+    }
+    client = install_client(
+        intent_response=_good_intent(),
+        # Memory-loop returns the synthetic dict with the new reason.
+        with_memory_response=(synthetic, "text_only_final"),
+        # If Layer 2 fires, the test fails (without_memory_response=None
+        # would force a template fallback; we don't want that).
+        without_memory_response=None,
+    )
+    result = _call()
+
+    assert result.response is not None
+    assert result.layer_used == "primary"
+    assert "duty cycle" in result.response.answer_text.lower()
+    # Critical: no Layer-2 call happened.
+    assert client.without_memory_calls == 0
 
 
 # ── Sanity: every test path produces a token event (never silence) ────────
@@ -255,3 +305,68 @@ def test_no_scripted_failure_produces_silent_result(
     artifact_events = [e for e in result.events if e.get("type") == "artifact"]
     # AT LEAST ONE renderable event landed on the wire.
     assert token_events or artifact_events
+
+
+# ── Phase C — evidence-aware intent reroute ───────────────────────────────
+
+from app.responder import _evidence_reroute_intent
+
+
+def _mk_hit(chunk_type: str) -> "RetrievalResult":
+    from app.retrieval import RetrievalResult
+    return RetrievalResult(
+        chunk_id="c", chunk_type=chunk_type, page_number=1,
+        section_heading="X", text="...", rrf_score=0.5,
+        image_path=None, semantic_rank=1, lexical_rank=1,
+    )
+
+
+def test_reroute_configurator_without_tables_to_question():
+    """Configurator intent + top-10 hits contain no table-type chunks
+    → reroute to question."""
+    hits = [_mk_hit("text"), _mk_hit("text"), _mk_hit("warning")]
+    final, reason = _evidence_reroute_intent("configurator", hits)
+    assert final == "question"
+    assert reason and "table" in reason
+
+
+def test_keep_configurator_when_table_present():
+    """Configurator stays if any table-type chunk appears in top-10."""
+    hits = [_mk_hit("text"), _mk_hit("table_settings")]
+    final, reason = _evidence_reroute_intent("configurator", hits)
+    assert final == "configurator"
+    assert reason is None
+
+
+def test_reroute_flowchart_without_steps_or_troubleshooting():
+    hits = [_mk_hit("text"), _mk_hit("warning")]
+    final, reason = _evidence_reroute_intent("flowchart", hits)
+    assert final == "question"
+
+
+def test_keep_flowchart_when_steps_present():
+    hits = [_mk_hit("text"), _mk_hit("steps")]
+    final, reason = _evidence_reroute_intent("flowchart", hits)
+    assert final == "flowchart"
+
+
+def test_reroute_diagram_without_figure_or_table():
+    hits = [_mk_hit("text"), _mk_hit("steps")]
+    final, reason = _evidence_reroute_intent("diagram", hits)
+    assert final == "question"
+
+
+def test_keep_diagram_when_figure_present():
+    hits = [_mk_hit("figure"), _mk_hit("text")]
+    final, reason = _evidence_reroute_intent("diagram", hits)
+    assert final == "diagram"
+
+
+def test_text_intents_never_rerouted():
+    """question / setup / troubleshooting / safety / clarify are
+    exempt — the reroute only applies to artifact intents."""
+    hits = [_mk_hit("text")]
+    for t in ("question", "setup", "troubleshooting", "safety", "clarify"):
+        final, reason = _evidence_reroute_intent(t, hits)
+        assert final == t
+        assert reason is None

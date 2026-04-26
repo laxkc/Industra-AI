@@ -62,13 +62,26 @@ def _mock_pipeline(monkeypatch):
     import app.responder as _resp
     from app.retrieval import RetrievalResult
 
-    hits = [RetrievalResult(
-        chunk_id="c1", chunk_type="text", page_number=42,
-        section_heading="Troubleshooting",
-        text="Wire feed motor runs but wire does not feed properly.",
-        rrf_score=0.9, image_path=None,
-        semantic_rank=1, lexical_rank=1,
-    )]
+    # Phase C evidence-reroute: flowchart intent only stays flowchart
+    # when a ``steps`` or ``table_troubleshooting`` chunk is in
+    # retrieval.  Without it, the reroute flips to ``question`` and
+    # the mermaid-specific paths don't fire.
+    hits = [
+        RetrievalResult(
+            chunk_id="tr1", chunk_type="table_troubleshooting", page_number=44,
+            section_heading="Troubleshooting",
+            text="Problem: wire feed slips. Cause: tension. Solution: adjust.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=42,
+            section_heading="Troubleshooting",
+            text="Wire feed motor runs but wire does not feed properly.",
+            rrf_score=0.9, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
     fake = lambda *a, **kw: list(hits)
     monkeypatch.setattr(_r, "retrieve", fake)
     monkeypatch.setattr(_resp, "retrieve", fake)
@@ -188,12 +201,13 @@ def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
 
 # ── Case 3 — both attempts fail → structured error ────────────────────────
 
-def test_repeated_malformation_emits_flowchart_generation_failed(
+def test_repeated_malformation_degrades_to_template(
     scripted_client, monkeypatch,
 ):
-    """Primary + retry both unrecoverable → R-5 contract emits the new
-    flowchart_generation_failed code with mermaid_malformed_unrecoverable
-    reason."""
+    """Primary + retry both unrecoverable → R-5 routes to the Layer-3
+    templated fallback instead of emitting a fatal error.  No artifact
+    reaches the UI; the user gets a text answer with retrieval bullets
+    and low confidence."""
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "flowchart"},
@@ -202,13 +216,10 @@ def test_repeated_malformation_emits_flowchart_generation_failed(
     ])
     result = _call()
 
-    errs = _errors(result)
-    assert errs, "expected flowchart_generation_failed event"
-    p = errs[0]["payload"]
-    assert p["code"] == "flowchart_generation_failed"
-    assert p["reason"] == "mermaid_malformed_unrecoverable"
-    assert p["intent"] == "flowchart"
-    assert p["retryable"] is True
+    assert not _errors(result), "R-5 must degrade to template, not emit error"
+    assert result.layer_used == "template"
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
     assert _artifacts(result) == []
 
 

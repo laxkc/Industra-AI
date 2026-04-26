@@ -196,12 +196,24 @@ def _mock_pipeline(monkeypatch):
     import app.responder as _resp
     from app.retrieval import RetrievalResult
 
-    hits = [RetrievalResult(
-        chunk_id="c1", chunk_type="text", page_number=7,
-        section_heading="Controls", text="LCD display, main control knob, power switch.",
-        rrf_score=0.9, image_path=None,
-        semantic_rank=1, lexical_rank=1,
-    )]
+    hits = [
+        # Phase C requires diagram intent to have a figure chunk in
+        # retrieval; otherwise the evidence-reroute kicks in and the
+        # diagram skill (including the planner) is bypassed.
+        RetrievalResult(
+            chunk_id="c0", chunk_type="figure", page_number=7,
+            section_heading="Controls",
+            text="Figure fig_7_1: Front panel diagram with LCD, knob, switch.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=7,
+            section_heading="Controls", text="LCD display, main control knob, power switch.",
+            rrf_score=0.9, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
     fake = lambda *a, **kw: list(hits)
     monkeypatch.setattr(_r, "retrieve", fake)
     monkeypatch.setattr(_resp, "retrieve", fake)

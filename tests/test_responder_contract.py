@@ -1,25 +1,18 @@
-"""R-5 — strict artifact-intent contract.
+"""R-5 — strict artifact-intent contract (template-degradation path).
 
 When the planner's intent maps to a non-text output type but the
-responder comes back without a valid artifact, emit an explicit
-``error`` event instead of silently downgrading to a ``token`` with
-plain prose.  Pre-R-5 the downgrade happened silently and the UI
-showed a text paragraph where the user asked for a diagram.
+responder comes back without a valid artifact, the turn degrades to
+the Layer-3 templated fallback (retrieval bullets + apology + low
+confidence) instead of silently downgrading to a prose ``token`` OR
+emitting a fatal ``error`` event.  Pre-Fix-A the turn emitted an
+``error`` + ``done`` terminus and the UI rendered "Answer not
+received"; now the user always gets SOMETHING back.
 
-Scope of the strict check:
-  * ``intent == "diagram"`` → error code ``diagram_generation_failed``.
-  * other non-text intents (future) → ``artifact_empty_after_normalise``.
-  * text intents (setup / troubleshooting / question / safety) are
-    unaffected — they legitimately answer in prose.
-
-Reason codes for telemetry:
-  * ``payload_missing`` — Claude omitted ``artifact_payload`` entirely.
-  * ``artifact_type_text_for_nontext_intent`` — Claude returned
-    ``artifact_type: "text"`` when the intent wanted SVG/Mermaid.
-  * ``payload_empty_dict`` / ``payload_empty_string`` — raw payload
-    was structurally empty.
-  * ``normalise_returned_empty`` — the normaliser rejected the shape
-    (e.g. unrecognised wrapper key).
+The warning log still records the downgrade reason
+(``payload_missing``, ``artifact_type_text_for_nontext_intent``, etc.)
+for ops dashboards.  The ``agent_source`` column flips to
+``responder_template`` so downstream analytics can still separate
+template-served answers from native responder output.
 """
 
 from __future__ import annotations
@@ -69,12 +62,25 @@ def _mock_pipeline(monkeypatch):
     import app.responder as _resp
     from app.retrieval import RetrievalResult
 
-    hits = [RetrievalResult(
-        chunk_id="c1", chunk_type="text", page_number=7,
-        section_heading="Specs", text="Stick angle: 15 degrees.",
-        rrf_score=0.9, image_path=None,
-        semantic_rank=1, lexical_rank=1,
-    )]
+    # Phase C evidence-reroute: diagram intent only stays diagram when
+    # a ``figure`` or ``table`` chunk appears in retrieval. Without one
+    # the reroute would flip to ``question``, bypassing the R-5 gate we
+    # want to test here.
+    hits = [
+        RetrievalResult(
+            chunk_id="c0", chunk_type="figure", page_number=7,
+            section_heading="Specs",
+            text="Figure fig_7_1: Schematic of the welder front panel.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=7,
+            section_heading="Specs", text="Stick angle: 15 degrees.",
+            rrf_score=0.9, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
     fake = lambda *a, **kw: list(hits)
     monkeypatch.setattr(_r, "retrieve", fake)
     monkeypatch.setattr(_resp, "retrieve", fake)
@@ -98,9 +104,11 @@ def _errors(result) -> list[dict]:
 
 # ── Diagram: payload_missing ────────────────────────────────────────────────
 
-def test_diagram_intent_missing_payload_emits_error(scripted_client, monkeypatch):
+def test_diagram_intent_missing_payload_degrades_to_template(scripted_client, monkeypatch):
     """Claude classified the intent as diagram, then omitted
-    artifact_payload entirely (the live Haiku truncation bug)."""
+    artifact_payload entirely (the live Haiku truncation bug).
+    The turn must NOT emit a fatal error — it must degrade to the
+    templated fallback so the user still sees an answer."""
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "diagram"},
@@ -112,9 +120,8 @@ def test_diagram_intent_missing_payload_emits_error(scripted_client, monkeypatch
             "citations": [{"page": 7, "section": "Specs"}],
             "confidence_band": "medium",
         },
-        # R-4 primary retry returns the same broken shape, and the
-        # diagram widen-retry also fails.  Three identical responses
-        # let us exercise the final failure mode.
+        # Primary retry + widen-retry also fail.  Three identical
+        # responses exhaust the primary path.
         {
             "answer_text": "A safety hazards diagram.",
             "artifact_type": "diagram_spatial",
@@ -130,26 +137,28 @@ def test_diagram_intent_missing_payload_emits_error(scripted_client, monkeypatch
     ])
     result = _call("Draw a diagram of the safety hazards")
 
-    errs = _errors(result)
-    assert errs, "expected an error event; got none"
-    p = errs[0]["payload"]
-    assert p["code"] == "diagram_generation_failed"
-    assert p["reason"] == "payload_missing"
-    assert p["intent"] == "diagram"
-    assert p["expected_output_type"] == "diagram_spatial"
-    assert p["retryable"] is True
-    # Token event was NOT emitted — the silent downgrade is gone.
+    # No fatal error event — degraded to template instead.
+    assert not _errors(result), (
+        "R-5 rejections must degrade to the template, not emit error"
+    )
+    assert result.layer_used == "template"
+    # Response is non-None with a text body + low confidence.
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
+    assert result.response.answer_text  # non-empty
+    # A ``done`` event still closes the stream.
     kinds = [e["type"] for e in result.events]
-    assert "token" not in kinds
-    assert "artifact" not in kinds
+    assert "done" in kinds
 
 
 # ── Diagram: artifact_type downgraded to text ──────────────────────────────
 
-def test_diagram_intent_artifact_type_text_emits_error(
+def test_diagram_intent_artifact_type_text_degrades_to_template(
     scripted_client, monkeypatch,
 ):
-    """Claude refused to produce SVG, returned artifact_type='text'."""
+    """Claude refused to produce SVG, returned artifact_type='text'
+    with no grounding-refusal phrasing — treated as a silent downgrade
+    and routed to the template fallback."""
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "diagram"},
@@ -171,16 +180,15 @@ def test_diagram_intent_artifact_type_text_emits_error(
     ])
     result = _call()
 
-    errs = _errors(result)
-    assert errs
-    p = errs[0]["payload"]
-    assert p["code"] == "diagram_generation_failed"
-    assert p["reason"] == "artifact_type_text_for_nontext_intent"
+    assert not _errors(result)
+    assert result.layer_used == "template"
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
 
 
 # ── Diagram: payload is an empty dict ──────────────────────────────────────
 
-def test_diagram_intent_empty_dict_emits_error(scripted_client, monkeypatch):
+def test_diagram_intent_empty_dict_degrades_to_template(scripted_client, monkeypatch):
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "diagram"},
@@ -201,24 +209,20 @@ def test_diagram_intent_empty_dict_emits_error(scripted_client, monkeypatch):
     ])
     result = _call()
 
-    errs = _errors(result)
-    assert errs
-    p = errs[0]["payload"]
-    assert p["code"] == "diagram_generation_failed"
-    # Normaliser was handed an empty dict but still reached it;
-    # the reason code maps to the concrete shape check.
-    assert p["reason"] in (
-        "payload_empty_dict", "normalise_returned_empty",
-    )
+    assert not _errors(result)
+    assert result.layer_used == "template"
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
 
 
 # ── Diagram: wrapper with empty content ───────────────────────────────────
 
-def test_diagram_intent_wrapper_with_empty_content_emits_error(
+def test_diagram_intent_wrapper_with_empty_content_degrades_to_template(
     scripted_client, monkeypatch,
 ):
     """``{"content": ""}`` is structurally non-empty but the value
-    is blank — R-5's ``_is_empty_content`` catches this."""
+    is blank — R-5's ``_is_empty_content`` catches this and routes
+    to the template."""
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "diagram"},
@@ -239,9 +243,150 @@ def test_diagram_intent_wrapper_with_empty_content_emits_error(
     ])
     result = _call()
 
-    errs = _errors(result)
-    assert errs
-    assert errs[0]["payload"]["code"] == "diagram_generation_failed"
+    assert not _errors(result)
+    assert result.layer_used == "template"
+    assert result.response is not None
+
+
+# ── Phase A — soft-accept text for artifact intents ─────────────────────
+
+def _mock_pipeline_with_tables(monkeypatch):
+    """Variant of _mock_pipeline that includes a ``table_settings`` hit
+    so Phase C keeps the configurator/calculator intent intact and the
+    soft-accept test can exercise the R-5 path."""
+    from app import retrieval as _r
+    import app.responder as _resp
+    from app.retrieval import RetrievalResult
+
+    hits = [
+        RetrievalResult(
+            chunk_id="t1", chunk_type="table_settings", page_number=18,
+            section_heading="Basic Wire Welding",
+            text="MIG settings: voltage/wire speed by amperage.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=20,
+            section_heading="Polarity",
+            text="DCEP for flux-core on steel; DCEN for TIG.",
+            rrf_score=0.8, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
+    fake = lambda *a, **kw: list(hits)
+    monkeypatch.setattr(_r, "retrieve", fake)
+    monkeypatch.setattr(_resp, "retrieve", fake)
+    monkeypatch.setattr(_resp, "load_history", lambda _sid: [])
+    monkeypatch.setattr(_resp, "_document_is_ready", lambda _doc_id: True)
+
+
+def test_soft_accept_text_with_citations_for_configurator(
+    scripted_client, monkeypatch,
+):
+    """Phase A: when Claude emits ``artifact_type="text"`` for a
+    configurator intent AND the answer is substantive (>= 150 chars)
+    with at least one citation, the response is accepted as a valid
+    degraded text answer.  Claude's OWN content survives — R-5 does
+    NOT route to the template."""
+    _mock_pipeline_with_tables(monkeypatch)
+    scripted_client([
+        {"intent": "configurator"},
+        {
+            "answer_text": (
+                "The manual doesn't group settings by exact thickness, "
+                "but for MIG on mild steel at roughly 1/4 inch the "
+                "duty-cycle curve on page 18 shows 140 A at 60% duty "
+                "cycle and the polarity notes on page 20 recommend "
+                "DCEP.  TIG on the same stock (page 31) uses DCEN with "
+                "a torch angle of 10 to 20 degrees."
+            ),
+            "artifact_type": "text",
+            "artifact_payload": None,
+            "citations": [
+                {"page": 18, "section": "Basic Wire Welding"},
+                {"page": 20, "section": "Polarity"},
+                {"page": 31, "section": "TIG Welding Operation"},
+            ],
+            "confidence_band": "medium",
+        },
+    ])
+    result = _call("Pick settings for MIG, mild steel, 1/4 inch")
+
+    assert not _errors(result)
+    # Soft-accept path stamped on the result.
+    assert result.layer_used == "text_degraded"
+    assert result.response is not None
+    # Confidence downgraded to low on the degraded path.
+    assert result.response.confidence_band == "low"
+    # The user sees Claude's own explanation, not generic template bullets.
+    assert "MIG on mild steel" in result.response.answer_text
+    # Citations survived.
+    assert len(result.response.citations) == 3
+
+
+def test_short_text_without_citations_falls_to_template(
+    scripted_client, monkeypatch,
+):
+    """Phase A: short or citation-less text for an artifact intent
+    still routes to the templated fallback — the soft-accept gate
+    only opens for substantive answers."""
+    _mock_pipeline_with_tables(monkeypatch)
+    scripted_client([
+        {"intent": "configurator"},
+        {
+            "answer_text": "Sorry, can't help.",  # too short + no cites
+            "artifact_type": "text",
+            "artifact_payload": None,
+            "citations": [],
+            "confidence_band": "low",
+        },
+        # Primary retry also useless.
+        {
+            "answer_text": "Nope.",
+            "artifact_type": "text",
+            "artifact_payload": None,
+            "citations": [],
+            "confidence_band": "low",
+        },
+    ])
+    result = _call("Pick settings for MIG, mild steel, 1/4 inch")
+
+    assert not _errors(result)
+    # Template fired — the soft gate rejected the thin text.
+    assert result.layer_used == "template"
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
+
+
+def test_hard_refusal_text_accepted_for_artifact(
+    scripted_client, monkeypatch,
+):
+    """Phase A: when Claude emits an explicit hard refusal ("I cannot
+    help with this") for an artifact intent, accept it as a valid
+    low-confidence text answer rather than replacing with the template.
+    Claude's explicit "I can't" reads clearer than template bullets."""
+    _mock_pipeline_with_tables(monkeypatch)
+    scripted_client([
+        {"intent": "configurator"},
+        {
+            "answer_text": (
+                "I cannot help with this request — the manual I was "
+                "given doesn't contain welder settings indexed by "
+                "material thickness, only a duty-cycle curve on page 18."
+            ),
+            "artifact_type": "text",
+            "artifact_payload": None,
+            "citations": [{"page": 18, "section": "Duty Cycle"}],
+            "confidence_band": "low",
+        },
+    ])
+    result = _call("Pick settings for MIG")
+
+    assert not _errors(result)
+    assert result.layer_used == "text_degraded"
+    assert result.response is not None
+    assert "I cannot help" in result.response.answer_text
 
 
 # ── Diagram: happy path (artifact produced) ───────────────────────────────

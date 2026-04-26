@@ -161,3 +161,28 @@ flowchart TD
 - Don't emit terminal sink nodes (Rule A) — they will be silently pruned.
 - Don't emit duplicate leaf labels (Rule B) — define once, edge multiply.
 - Don't use `<br>` unless the label is over 60 characters (Rule C).
+
+## When the evidence can't support a full flowchart
+
+If the retrieved evidence doesn't contain a clear decision tree or a symptom → cause → action structure, **do not refuse**. Instead:
+
+- Set ``artifact_type: "text"``.
+- Set ``artifact_payload: null``.
+- In ``answer_text``, describe the decision path as numbered text steps ("1. Check wire tension — page 22. 2. If still slipping, inspect drive rolls — page 23…"). Include page numbers inline.
+- Add one ``citations`` entry per step.
+- Set ``confidence_band`` to ``"low"``.
+- Never invent a decision branch. Never fabricate a troubleshooting step.
+
+Example degraded output:
+
+```
+Wire feed diagnostic path based on pages 22–23 and the troubleshooting
+matrix on page 44:
+
+1. Check wire tension adjustment (page 22).
+2. Inspect drive rolls for wear or contamination (page 23).
+3. If still slipping, verify gun liner is clear — replace if kinked (page 44).
+4. Confirm wire spool isn't binding (page 22).
+```
+
+Prefer numbered-steps text over refusal whenever the manual documents the diagnostic sequence in prose.

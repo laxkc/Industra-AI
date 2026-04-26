@@ -39,7 +39,7 @@ def build_template(
     """Pick the right template for the intent and return a Claude-shaped
     response dict.  Always returns SOMETHING — never None."""
     if intent in ("diagram", "flowchart", "calculator", "configurator"):
-        return _artifact_unavailable(intent, question)
+        return _artifact_unavailable(intent, question, hits)
     if intent == "safety":
         return _safety_unavailable(question, hits)
     return _question_unavailable(question, hits)
@@ -128,24 +128,41 @@ _ARTIFACT_NAMES: dict[str, str] = {
 }
 
 
-def _artifact_unavailable(intent: str, question: str) -> dict[str, Any]:
-    """For artifact intents we can't synthesise the artifact itself
-    (an SVG / Mermaid / interactive config can't come from a template),
-    so we degrade to text that explains what failed + suggests retry."""
+def _artifact_unavailable(
+    intent: str,
+    question: str,
+    hits: list[RetrievalResult],
+) -> dict[str, Any]:
+    """For artifact intents the template can't synthesise the artifact
+    itself (SVG / Mermaid / interactive config can't come from a
+    template), but it CAN surface what retrieval actually found in the
+    manual — so the user sees "I couldn't build X, but here's what the
+    manual covers" instead of a content-free "click retry" message."""
     name = _ARTIFACT_NAMES.get(intent, intent)
-    body = (
-        f"I couldn't generate the {name} right now — the language model "
-        f"didn't produce a usable response.\n\n"
-        f"Please try one of:\n"
-        f"  - Click Retry to attempt again\n"
-        f"  - Rephrase the request to be more specific\n"
-        f"  - Ask the underlying question as text instead of a {name}"
+    bullets = _format_top_hits(hits, n=2)
+    citations = _citations_from_hits(hits[:2])
+
+    body_parts = [
+        f"I couldn't build a {name} for this question — the manual "
+        f"doesn't contain the structured data a {name} needs."
+    ]
+    if bullets:
+        body_parts.append("")
+        body_parts.append(
+            "Here's what I did find in the manual that may help:"
+        )
+        body_parts.append("")
+        body_parts.append(bullets)
+    body_parts.append("")
+    body_parts.append(
+        "Ask the underlying question as plain text, rephrase, or click "
+        "Retry."
     )
     return {
-        "answer_text":      body,
+        "answer_text":      "\n".join(body_parts),
         "artifact_type":    "text",
         "artifact_payload": None,
-        "citations":        [],
+        "citations":        citations,
         "confidence_band":  "low",
         "safety_notes":     [],
     }

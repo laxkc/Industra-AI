@@ -117,6 +117,11 @@ def rrf_merge(
     results: list[RetrievalResult] = []
     for chunk_id, sc in scores.items():
         m = meta[chunk_id]
+        quality = _chunk_quality_multiplier(
+            chunk_type=m["chunk_type"],
+            text=m["text"],
+        )
+        adjusted = sc["rrf_score"] * quality
         results.append(RetrievalResult(
             chunk_id=chunk_id,
             chunk_type=m["chunk_type"],
@@ -124,13 +129,55 @@ def rrf_merge(
             section_heading=m["section_heading"],
             text=m["text"],
             image_path=m["image_path"],
-            rrf_score=round(sc["rrf_score"], 6),
+            rrf_score=round(adjusted, 6),
             semantic_rank=sc["semantic_rank"],
             lexical_rank=sc["lexical_rank"],
         ))
 
     results.sort(key=lambda r: r.rrf_score, reverse=True)
     return results
+
+
+# ── Phase D — chunk quality multiplier ─────────────────────────────────────
+
+# Conservative multipliers applied during RRF merge.  Values chosen to
+# nudge ordering on near-ties without dominating relevance — a clearly
+# more-relevant polluted chunk still wins over a loosely-relevant clean
+# chunk.  Tune if observations show over-demotion.
+_CHUNK_TYPE_MULT: dict[str, float] = {
+    # Structured / procedural chunks — full weight.
+    "steps":                 1.0,
+    "table":                 1.0,
+    "table_specs":           1.0,
+    "table_settings":        1.0,
+    "table_troubleshooting": 1.0,
+    "warning":               1.0,
+    "figure":                1.0,
+    # Raw text chunks — mild penalty because they frequently carry
+    # mixed content and pollution (footer + sidebar + prose).
+    "text":                  0.90,
+}
+
+# Any text chunk whose first 120 chars contain a reversed-sidebar
+# token after Phase E ran is probably still polluted (e.g. a chunk
+# ingested before the scrub landed and not yet re-ingested).  Penalise
+# harder to keep those out of the top-K for degraded-text answers.
+_POLLUTION_TOKENS = (
+    "yteFaS", "SlORtnOc", "eRiW", "kcitS", "gnidleW", "ecnanetniaM",
+    "Item 57812 For technical questions",
+)
+
+
+def _chunk_quality_multiplier(*, chunk_type: str, text: str) -> float:
+    """Return a float in (0, 1] that scales a chunk's RRF contribution
+    based on chunk_type cleanliness and first-chars pollution heuristic."""
+    base = _CHUNK_TYPE_MULT.get(chunk_type, 1.0)
+    head = (text or "")[:120]
+    if any(tok in head for tok in _POLLUTION_TOKENS):
+        # Hardest penalty — pollution in the visible prefix is the
+        # signal most likely to render as a bullet in the UI.
+        return base * 0.60
+    return base
 
 
 # ── V2 helpers (query expansion + cross-encoder rerank) ──────────────────────

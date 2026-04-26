@@ -75,3 +75,27 @@ Emit a typed ``configurator`` artifact — a multi-input tool that maps a combin
 ## Gotchas
 - Don't add a "thickness: 1/2 inch" option if the chart tops out at 1/4".
 - Don't mix aluminum into stick recommendations — the Vulcan OmniPro 220 doesn't stick-weld aluminum.
+
+## When the evidence can't support a full configurator
+
+If the retrieved evidence does NOT contain a clean process × material × thickness table (or the equivalent data the user asked for), **do not refuse**. Instead:
+
+- Set ``artifact_type: "text"``.
+- Set ``artifact_payload: null``.
+- In ``answer_text``, extract the settings / amperages / polarities / procedures you DID find in the evidence, organised as short bullets grouped by process (MIG / TIG / Stick). Include page numbers inline.
+- Add one ``citations`` entry per fact you surface — ``page`` is mandatory; ``section`` if available.
+- Set ``confidence_band`` to ``"low"``.
+- Never invent values. Never output a "manual doesn't document this" refusal when the evidence *does* contain partial information — extract what's there.
+
+Example degraded output:
+
+```
+The manual doesn't group settings by exact thickness, but for MIG on
+mild steel at roughly 1/4" the duty-cycle curve on page 18 shows
+140 A @ 60% and the polarity notes on page 20 recommend DCEP.
+TIG on the same stock (page 31) uses DCEN with a torch angle of 10-20°.
+Hot Start / Arc Force / Recall / Save are configurable via the
+Optional Settings menu (page 33).
+```
+
+Prefer this shape over any refusal when retrieval returns even partially relevant chunks.

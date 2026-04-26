@@ -63,6 +63,52 @@ _INTENT_TO_OUTPUT_TYPE: dict[str, str] = {
 _VALID_INTENTS = frozenset(_INTENT_TO_SKILL) | {"unclear"}
 
 
+# Phase C — chunk types each artifact skill needs to produce a valid
+# artifact.  If retrieval returns NONE of these types for an artifact
+# intent, the turn reroutes to the ``question`` intent to avoid a
+# guaranteed R-5 failure + template fallback.  Non-artifact intents
+# are not checked here.
+_ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES: dict[str, frozenset[str]] = {
+    "configurator": frozenset({
+        "table", "table_specs", "table_settings",
+    }),
+    "calculator": frozenset({
+        "table", "table_specs", "table_settings",
+    }),
+    "flowchart": frozenset({
+        "steps", "table_troubleshooting",
+    }),
+    # Diagram requires a figure or a wiring/polarity table for grounding.
+    # Without a figure on the target page, Claude can only draw from
+    # prose — low success rate.
+    "diagram": frozenset({
+        "figure", "table",
+    }),
+}
+
+
+def _evidence_reroute_intent(
+    intent: str,
+    hits: "list",
+) -> tuple[str, str | None]:
+    """Phase C — if the original intent is an artifact intent but the
+    top-K retrieval doesn't contain ANY of the chunk types that skill
+    needs, reroute to ``question`` and return a reason string for
+    observability.  Returns ``(final_intent, reroute_reason)`` where
+    ``reroute_reason`` is ``None`` if no reroute happened.
+
+    Scope: only artifact intents (configurator / calculator / diagram
+    / flowchart).  Text intents pass through unchanged."""
+    required = _ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES.get(intent)
+    if not required:
+        return intent, None
+    chunk_types_present = {h.chunk_type for h in hits[:10]}
+    if chunk_types_present & required:
+        return intent, None
+    reason = f"no_{'_or_'.join(sorted(required))}_chunks"
+    return "question", reason
+
+
 # ── Tool schemas ─────────────────────────────────────────────────────────────
 
 _INTENT_TOOL: dict = {
@@ -923,6 +969,62 @@ def _mermaid_retry_hint(repair_tags: list[str]) -> str:
     return base + "\n" + "\n".join(bullets)
 
 
+# Narrow hard-refusal set — phrases that unambiguously mean "I cannot
+# help at all."  When Claude emits ``artifact_type="text"`` for a
+# non-text intent AND the text leads with one of these, we accept it
+# as a valid low-confidence answer (the user sees Claude's refusal,
+# not a generic template).
+_HARD_REFUSAL_PATTERNS = (
+    "i cannot help",
+    "i can't help",
+    "outside my scope",
+    "beyond the scope",
+    "i don't have access",
+    "i do not have access",
+    "i am unable to",
+    "i'm unable to",
+)
+
+# Minimum length (chars) for soft-accept of text responses on artifact
+# intents.  Below this, the response is too thin to be useful; falls
+# through to the templated fallback.
+_SOFT_ACCEPT_MIN_CHARS = 150
+
+
+def _is_hard_refusal(answer_text: str) -> bool:
+    """True when ``answer_text`` starts with an unambiguous refusal.
+    Narrow list — kept grep-friendly and false-positive-resistant."""
+    if not answer_text:
+        return False
+    head = answer_text[:400].lower()
+    return any(pat in head for pat in _HARD_REFUSAL_PATTERNS)
+
+
+def _soft_accept_text_for_artifact(
+    answer_text: str,
+    citations: list,
+) -> bool:
+    """Phase A gate — accept Claude's text response for an artifact
+    intent when it looks like a genuine degraded answer rather than
+    silence.  Signals:
+
+      1. Length >= _SOFT_ACCEPT_MIN_CHARS (rejects trivial stubs).
+      2. At least one citation (grounds the text in the manual).
+      3. Not a hard refusal (those accept via a different path).
+
+    When all three hold, the text is treated as a valid low-confidence
+    answer; the templated fallback is skipped.  Observability: callers
+    log ``"R-5 soft-accepted text for {intent} (len=, cites=)"`` so
+    dashboards can track how often the contract relaxes."""
+    if not answer_text or len(answer_text) < _SOFT_ACCEPT_MIN_CHARS:
+        return False
+    if not citations:
+        return False
+    if _is_hard_refusal(answer_text):
+        return False
+    return True
+
+
 def _artifact_failure_reason(*, artifact_type: str, raw_artifact: Any) -> str:
     """Map the concrete "why didn't we get an artifact" case to a
     stable reason code for the error event.  Ops dashboards filter
@@ -1208,6 +1310,23 @@ def answer_turn(
         total_count=pack.total_count,
         dropped_pages=pack.dropped_pages,
     ))
+
+    # ── Phase C — evidence-aware intent reroute ─────────────────────────────
+    # When the classified intent is an artifact intent but the evidence
+    # contains none of the chunk types that skill needs, reroute to
+    # ``question`` now.  Avoids a guaranteed R-5 failure + template
+    # fallback downstream; the user gets a text answer grounded in the
+    # chunks that DID retrieve.
+    declared_intent = intent
+    intent, reroute_reason = _evidence_reroute_intent(intent, hits)
+    if reroute_reason:
+        logger.info(
+            "evidence-reroute: intent %s → %s (reason=%s)",
+            declared_intent, intent, reroute_reason,
+        )
+        skill_filename = _INTENT_TO_SKILL.get(intent, "generate_answer.md")
+        result.intent = intent
+        result.skill_used = skill_filename
 
     # ── Zero-hit short-circuit: templated low-confidence answer ─────────────
     # Skip the Claude responder call entirely.  Saves a roundtrip on the
@@ -1609,17 +1728,47 @@ def answer_turn(
     # artifact is absent" path — those intents legitimately answer
     # in prose.
     expected_output = _INTENT_TO_OUTPUT_TYPE.get(intent, "text")
-    # When the templated fallback fired, the text response IS the
-    # agreed degradation path for an artifact intent — skip the
-    # strict-artifact contract guard.  The guard exists to catch
-    # *silent* LLM downgrades, not deliberate observable ones.
-    if expected_output != "text" and artifact_obj is None and layer_used != "template":
-        if intent == "diagram":
-            code = "diagram_generation_failed"
-        elif intent == "flowchart":
-            code = "flowchart_generation_failed"
-        else:
-            code = "artifact_empty_after_normalise"
+
+    # Phase A — soft R-5 contract.  When Claude emitted
+    # ``artifact_type="text"`` for a non-text intent, accept it as a
+    # valid degraded answer if it looks useful (>= 150 chars AND at
+    # least one citation AND not a hard refusal).  This replaces the
+    # previous keyword-only check with a content-quality gate, so
+    # Claude's genuine attempts to answer with scattered evidence are
+    # preserved rather than silently discarded.
+    if (
+        expected_output != "text"
+        and artifact_type == "text"
+        and artifact_obj is None
+        and layer_used != "template"
+    ):
+        if _is_hard_refusal(answer_text):
+            logger.info(
+                "hard refusal detected (intent=%s) — promoting text to "
+                "valid low-confidence answer", intent,
+            )
+            expected_output = "text"
+            layer_used = "text_degraded"
+            confidence_band = "low"
+        elif _soft_accept_text_for_artifact(answer_text, citations):
+            logger.info(
+                "R-5 soft-accepted text for %s (len=%d, cites=%d)",
+                intent, len(answer_text), len(citations),
+            )
+            expected_output = "text"
+            layer_used = "text_degraded"
+            if confidence_band == "medium":
+                confidence_band = "low"
+
+    # When the templated fallback OR the soft-accept path fired, the
+    # text response IS the agreed degradation path — skip the strict-
+    # artifact contract guard.  The guard exists to catch *silent*
+    # LLM downgrades, not deliberate observable ones.
+    if (
+        expected_output != "text"
+        and artifact_obj is None
+        and layer_used not in ("template", "text_degraded")
+    ):
         # Normaliser + retry both failed → surface a precise reason
         # so ops dashboards / the frontend can distinguish this drift
         # case from the generic "Claude dropped payload" ones.
@@ -1633,24 +1782,41 @@ def answer_turn(
                 raw_artifact=raw_artifact,
             )
         logger.warning(
-            "intent=%s expected %s but produced no artifact (reason=%s)",
+            "intent=%s expected %s but produced no artifact (reason=%s) "
+            "— degrading to templated fallback",
             intent, expected_output, reason,
         )
-        result.error = code
-        result.events.append(_ev(
-            "error",
-            code=code,
-            reason=reason,
-            message=(
-                "Couldn't render the requested artifact. "
-                "Try rephrasing or retry."
-            ),
-            retryable=True,
-            intent=intent,
-            expected_output_type=expected_output,
-        ))
-        result.events.append(_ev("done", budget={}))
-        return result
+        # Fix A — instead of emitting an ``error`` + ``done`` terminus
+        # (which produces an empty "Answer not received" state in the
+        # UI), degrade to the Layer-3 templated fallback.  The user
+        # always gets SOMETHING back — retrieval bullets + an apology
+        # — with ``confidence_band="low"``.  Ops still sees the
+        # downgrade via the warning log and the ``agent_source``
+        # column.
+        from app.responder_templates import build_template
+        tool_input = build_template(intent, question, hits)
+        layer_used = "template"
+        # Re-extract fields from the new tool_input.
+        raw_answer = str(tool_input.get("answer_text", "")).strip()
+        answer_text, _ = _strip_schema_leak(_decode_escapes(raw_answer))
+        confidence_band = str(tool_input.get("confidence_band", "low")).strip().lower()
+        safety_notes = [
+            _strip_schema_leak(_decode_escapes(s))[0]
+            for s in (tool_input.get("safety_notes") or [])
+        ]
+        artifact_type = "text"
+        raw_artifact = None
+        citations = []
+        for c in tool_input.get("citations") or []:
+            try:
+                citations.append(Citation(
+                    page=int(c.get("page", 0)),
+                    section=_normalise_section(c.get("section")),
+                    document_id=document_id,
+                ))
+            except Exception:
+                continue
+        artifact_obj = None
 
     # ── Safety overlay ──────────────────────────────────────────────────────
     # Setup + troubleshooting turns routinely gloss over hazards

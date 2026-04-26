@@ -53,6 +53,35 @@ def test_artifact_intents_get_named_apology():
         assert out["confidence_band"] == "low"
 
 
+def test_artifact_intent_template_surfaces_retrieval_bullets():
+    """When retrieval produced hits, the artifact-unavailable template
+    must surface them — the old template discarded the hits list and
+    showed a content-free "click retry" message, which rendered as
+    useless to the user."""
+    hits = [
+        _hit(18, "Basic Wire Welding", "Set voltage per page 18 diagram."),
+        _hit(28, "Basic TIG / Stick Welding", "DCEN for steel; DCEP for aluminum."),
+    ]
+    out = build_template("configurator", "settings for 5mm carbon steel", hits)
+
+    text = out["answer_text"]
+    # Headline explains why the artifact wasn't built.
+    assert "couldn't build" in text.lower() or "manual doesn't" in text.lower()
+    # Top-2 bullets surface by page + section.
+    assert "Page 18" in text
+    assert "Basic Wire Welding" in text
+    assert "Page 28" in text
+    assert "Basic TIG / Stick Welding" in text
+    # Citations come through for the page-viewer click path.
+    assert len(out["citations"]) == 2
+    assert out["citations"][0]["page"] == 18
+    assert out["citations"][1]["page"] == 28
+    # Artifact shape stays text — never fabricate a configurator.
+    assert out["artifact_type"] == "text"
+    assert out["artifact_payload"] is None
+    assert out["confidence_band"] == "low"
+
+
 def test_safety_intent_has_extra_caution():
     """Safety-domain template adds a 'consult the manual directly'
     nudge that the generic template doesn't."""

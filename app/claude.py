@@ -148,6 +148,13 @@ class _AnthropicClient:
           - ``"timeout"`` — wall-clock ``time_budget_s`` exceeded
           - ``"api_error"`` — Anthropic SDK raised
           - ``"no_progress"`` — Claude returned text without any tool_use
+            on the FIRST iteration (too early to be a final answer)
+          - ``"text_only_final"`` — Claude returned text without any
+            tool_use on iter ≥ 1; the text is wrapped as a synthetic
+            ``submit_response`` and returned to the caller. This captures
+            the common case where the model finishes memory exploration
+            and writes its answer as prose instead of invoking the
+            response tool.
 
         Caller (the responder) inspects the reason to decide whether
         to fall back to a no-memory retry (Layer 2) or surface the
@@ -213,6 +220,33 @@ class _AnthropicClient:
                 else:
                     assistant_content.append(b)
             if not saw_memory_call:
+                # On iter ≥ 1, Claude has already explored memory and is
+                # writing its answer as prose. Wrap that prose as a
+                # synthetic ``submit_response`` so the responder treats
+                # it as Layer 1's answer instead of discarding it and
+                # falling through to Layer 2 (which then pays an extra
+                # API call, often with 429 risk).  Iter 0 stays on the
+                # old ``no_progress`` path — it's too early for prose
+                # to be a legitimate final answer.
+                if iter_idx >= 1:
+                    text = "\n".join(
+                        (getattr(b, "text", "") or "")
+                        for b in blocks
+                        if getattr(b, "type", None) == "text"
+                    ).strip()
+                    if text:
+                        logger.info(
+                            "tool_call_with_memory: text-only final (iter=%d, chars=%d)",
+                            iter_idx, len(text),
+                        )
+                        return {
+                            "answer_text":      text,
+                            "artifact_type":    "text",
+                            "artifact_payload": None,
+                            "citations":        [],
+                            "confidence_band":  "low",
+                            "safety_notes":     [],
+                        }, "text_only_final"
                 logger.warning(
                     "tool_call_with_memory: no memory call + no response tool, "
                     "ending (iter=%d)", iter_idx,

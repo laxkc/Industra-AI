@@ -61,13 +61,25 @@ def _mock_pipeline(monkeypatch):
     import app.responder as _resp
     from app.retrieval import RetrievalResult
 
-    hits = [RetrievalResult(
-        chunk_id="c1", chunk_type="text", page_number=7,
-        section_heading="Controls",
-        text="Front panel with LCD, control knob, power switch.",
-        rrf_score=0.9, image_path=None,
-        semantic_rank=1, lexical_rank=1,
-    )]
+    # Phase C evidence-reroute: diagram intent requires a figure/table
+    # chunk; otherwise the reroute flips to question and this whole
+    # SVG-normaliser suite never fires.
+    hits = [
+        RetrievalResult(
+            chunk_id="f1", chunk_type="figure", page_number=7,
+            section_heading="Controls",
+            text="Figure fig_7_1: Front-panel diagram placeholder.",
+            rrf_score=0.95, image_path=None,
+            semantic_rank=1, lexical_rank=1,
+        ),
+        RetrievalResult(
+            chunk_id="c1", chunk_type="text", page_number=7,
+            section_heading="Controls",
+            text="Front panel with LCD, control knob, power switch.",
+            rrf_score=0.9, image_path=None,
+            semantic_rank=2, lexical_rank=2,
+        ),
+    ]
     fake = lambda *a, **kw: list(hits)
     monkeypatch.setattr(_r, "retrieve", fake)
     monkeypatch.setattr(_resp, "retrieve", fake)
@@ -196,11 +208,11 @@ def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
 
 # ── Case 3 — retry-with-hint still fails → structured error ───────────────
 
-def test_repeated_malformation_emits_svg_malformed_unrecoverable(
+def test_repeated_malformation_degrades_to_template(
     scripted_client, monkeypatch,
 ):
-    """Primary + retry both emit unrecoverable SVG.  R-5 strict
-    artifact contract fires with the new precise reason code."""
+    """Primary + retry both emit unrecoverable SVG.  R-5 routes to
+    the Layer-3 templated fallback instead of emitting a fatal error."""
     _mock_pipeline(monkeypatch)
     scripted_client([
         {"intent": "diagram"},
@@ -209,15 +221,11 @@ def test_repeated_malformation_emits_svg_malformed_unrecoverable(
     ])
     result = _call()
 
-    errs = _errors(result)
-    assert errs, "expected diagram_generation_failed event"
-    p = errs[0]["payload"]
-    assert p["code"] == "diagram_generation_failed"
-    assert p["reason"] == "svg_malformed_unrecoverable"
-    assert p["intent"] == "diagram"
-    assert p["retryable"] is True
-
-    # No artifact event — the silent downgrade is blocked.
+    assert not _errors(result), "R-5 must degrade to template, not emit error"
+    assert result.layer_used == "template"
+    assert result.response is not None
+    assert result.response.confidence_band == "low"
+    # No artifact event — the silent downgrade is still blocked.
     assert _artifacts(result) == []
 
 
