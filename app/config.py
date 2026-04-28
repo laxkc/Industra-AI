@@ -193,6 +193,13 @@ CONFIDENCE_CALIBRATION_ENABLED: bool = _env_bool(
     "CONFIDENCE_CALIBRATION_ENABLED", default=True,
 )
 
+# Optional dev-mode telemetry — when ON, the responder emits a `metrics`
+# SSE event between the answer event and `done`, carrying the per-turn
+# cost / coverage / grounding / confidence breakdown.  Frontend dev panels
+# consume it; production should keep this OFF (the same data is persisted
+# to session_queries JSONB columns and read from there for dashboards).
+EMIT_METRICS_EVENT: bool = _env_bool("EMIT_METRICS_EVENT", default=False)
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

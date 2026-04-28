@@ -230,6 +230,53 @@ def _build_confidence_metrics(
     }
 
 
+def _build_metrics_payload(result: TurnResult) -> dict:
+    """Combine the four per-turn telemetry slices into one flat payload
+    for the optional ``metrics`` SSE event.  Same fields that get
+    persisted to ``session_queries`` JSONB columns; emitted on the wire
+    only when ``EMIT_METRICS_EVENT`` is on so dev panels can read them
+    without a DB round-trip."""
+    payload: dict = {
+        "cost":       dict(result.cost_metrics) if result.cost_metrics else {},
+        "confidence": dict(result.confidence_metrics) if result.confidence_metrics else {},
+    }
+    if result.coverage is not None:
+        cov = result.coverage
+        payload["coverage"] = {
+            "strength":       getattr(cov, "strength", None),
+            "top_score":      getattr(cov, "top_score", None),
+            "score_spread":   getattr(cov, "score_spread", None),
+            "lexical_signal": getattr(cov, "lexical_signal", None),
+            "reason":         getattr(cov, "reason", None),
+        }
+    if result.grounding is not None:
+        gr = result.grounding
+        payload["grounding"] = {
+            "grounded":                gr.grounded,
+            "uncited_claim_count":     gr.uncited_claim_count,
+            "invalid_citation_count":  gr.invalid_citation_count,
+            "unanchored_number_count": gr.unanchored_number_count,
+            "reason":                  gr.reason,
+        }
+    return payload
+
+
+def _insert_metrics_event_before_done(result: TurnResult) -> None:
+    """Splice a ``metrics`` event into ``result.events`` immediately before
+    the LAST ``done`` (the terminator).  Keeps SSE order: ... → metrics
+    → done.  No-op when no done event is present (defensive — early-return
+    paths still emit done, so this should always find one)."""
+    payload = _build_metrics_payload(result)
+    metrics_event = _ev("metrics", **payload)
+    for i in range(len(result.events) - 1, -1, -1):
+        if result.events[i].get("type") == "done":
+            result.events.insert(i, metrics_event)
+            return
+    # No done found — append at end as a fallback.  Won't happen in
+    # practice but keeps the contract that metrics always lands.
+    result.events.append(metrics_event)
+
+
 def _emit_suggestions_event(
     result:    TurnResult,
     question:  str,
@@ -300,6 +347,13 @@ def answer_turn(
         "cost_estimate_usd": estimate_cost_usd(usage_total, ANTHROPIC_MODEL),
         "model":             ANTHROPIC_MODEL,
     }
+
+    # Optional dev-mode `metrics` SSE event — fires only when the env
+    # flag is on so production traffic stays lean.  Carries the same
+    # payload that gets persisted to session_queries JSONB columns.
+    if _cfg.EMIT_METRICS_EVENT:
+        _insert_metrics_event_before_done(result)
+
     return result
 
 
