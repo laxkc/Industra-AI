@@ -159,7 +159,7 @@ def test_setup_intent_gets_overlay_notes_appended(scripted_client, monkeypatch):
     ]
     _mock_pipeline(monkeypatch, hits)
     scripted_client([
-        {"intent": "setup"},
+        {"intent": "troubleshooting"},
         {
             "answer_text": "200 A, 25% duty cycle.",
             "artifact_type": "text",
@@ -239,7 +239,7 @@ def test_claude_safety_notes_preserved_and_overlay_appended(
     ]
     _mock_pipeline(monkeypatch, hits)
     scripted_client([
-        {"intent": "setup"},
+        {"intent": "troubleshooting"},
         {
             "answer_text": "Use 240 V input.",
             "artifact_type": "text",
@@ -265,7 +265,7 @@ def test_overlay_dedupes_against_claude_notes(scripted_client, monkeypatch):
     ]
     _mock_pipeline(monkeypatch, hits)
     scripted_client([
-        {"intent": "setup"},
+        {"intent": "troubleshooting"},
         {
             "answer_text": "Setup instructions.",
             "artifact_type": "text",
@@ -298,7 +298,7 @@ def test_overlay_off_preserves_preR7_behaviour(
     ]
     _mock_pipeline(monkeypatch, hits)
     scripted_client([
-        {"intent": "setup"},
+        {"intent": "troubleshooting"},
         {
             "answer_text": "Do steps.",
             "artifact_type": "text",

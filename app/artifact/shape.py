@@ -22,6 +22,11 @@ _DICT_VARIANTS = frozenset({
     OutputType.CONFIGURATOR.value,
     OutputType.CARD.value,
     OutputType.TABLE.value,
+    # Stepper carries a typed dict: {title, steps: [{n, text, page, section}]}.
+    # The normaliser's dict path falls through as pass-through; per-shape
+    # validation lives in the frontend's Zod schema for the renderer
+    # since the shape is simple enough to enforce there.
+    OutputType.STEPPER.value,
 })
 
 

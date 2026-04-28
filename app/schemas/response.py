@@ -30,6 +30,12 @@ class OutputType(str, Enum):
     CONFIGURATOR       = "configurator"
     CARD               = "card"
     TABLE              = "table"
+    # Interactive procedural artifact — ordered steps with prev/next
+    # navigation and an inline page-image preview per step.  Setup +
+    # operating-instruction intents emit this instead of plain text
+    # so the user can step through the procedure rather than read a
+    # wall of markdown.  Frontend renderer: ``StepperArtifact``.
+    STEPPER            = "stepper"
 
 
 class EventType(str, Enum):

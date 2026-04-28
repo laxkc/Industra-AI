@@ -47,7 +47,11 @@ from .prompt import _build_memory_system_prompt, _build_user_message
 from .response_parser import _parse_response
 from .safety_overlay import _apply_safety_overlay
 from .suggestions import SuggestionContext, _suggest_next
-from .tool_schemas import _DIAGRAM_RESPONDER_TOOL, _RESPONDER_TOOL
+from .tool_schemas import (
+    _DIAGRAM_RESPONDER_TOOL,
+    _RESPONDER_TOOL,
+    _STEPPER_RESPONDER_TOOL,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -471,7 +475,18 @@ def _run_turn(
     # then evidence (lowest-score chunks) until total estimated input
     # tokens fit under PER_TURN_INPUT_TOKEN_CAP.  No-op when the turn is
     # already comfortably within the cap (the common case).
-    responder_tool = _DIAGRAM_RESPONDER_TOOL if intent == "diagram" else _RESPONDER_TOOL
+    # Pick the artifact-locked tool schema for intents whose only
+    # acceptable output is a typed widget.  Without this lockdown,
+    # Claude's training-distribution prior can override the skill's
+    # "MUST emit X" directive (observed: ~60% of setup turns falling
+    # back to markdown).  Diagram + setup share the same fix; future
+    # safety/troubleshooting locks will live here too.
+    if intent == "diagram":
+        responder_tool = _DIAGRAM_RESPONDER_TOOL
+    elif intent == "setup":
+        responder_tool = _STEPPER_RESPONDER_TOOL
+    else:
+        responder_tool = _RESPONDER_TOOL
     budget = enforce_budget(
         system_prompt=system_prompt,
         tool_schema=responder_tool,

@@ -30,7 +30,7 @@ _INTENT_TO_SKILL: dict[str, str] = {
 }
 
 _INTENT_TO_OUTPUT_TYPE: dict[str, str] = {
-    "setup":           "text",
+    "setup":           "stepper",
     "troubleshooting": "text",
     "question":        "text",
     "diagram":         "diagram_spatial",
@@ -48,12 +48,24 @@ _VALID_INTENTS = frozenset(_INTENT_TO_SKILL) | {"unclear"}
 # intent, the turn reroutes to the ``question`` intent to avoid a
 # guaranteed R-5 failure + template fallback.  Non-artifact intents
 # are not checked here.
+#
+# ``calculator`` accepts ``text`` too (in addition to table/table_spec)
+# because data the calculator needs (duty cycle pairs, wire-feed/voltage
+# tables) often lives in prose paragraphs rather than as a structured
+# tables[] entry from the page structurer.  The calculator skill's own
+# hard-grounding-guard then decides whether the retrieved evidence is
+# rich enough to actually emit a calculator artifact (vs falling back
+# to text with the documented values quoted).  Pre-fix this map gated
+# the skill out before it saw the evidence — for documents where the
+# structurer didn't extract any tables[] entries, every calculator
+# question rerouted to ``question``, the user got text instead of the
+# requested widget.
 _ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES: dict[str, frozenset[str]] = {
     "configurator": frozenset({
         "table", "table_spec",
     }),
     "calculator": frozenset({
-        "table", "table_spec",
+        "table", "table_spec", "text",
     }),
     "flowchart": frozenset({
         "steps", "table_troubleshooting",

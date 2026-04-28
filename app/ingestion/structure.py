@@ -31,6 +31,24 @@ from app.storage import list_page_jsons, page_json_path
 MAX_WORKERS = INGEST_MAX_WORKERS
 
 
+# Phase 3A — values that the chunker would render as the literal
+# "Untitled" section heading.  ``None`` and empty / whitespace-only
+# strings are obvious; the literal "Untitled" string is included so
+# a re-run on already-degraded data also gets the carry-forward.
+_BLANK_SECTION_VALUES = frozenset({None, "", "Untitled"})
+
+
+def _section_title_is_blank(title: str | None) -> bool:
+    """True when the structured page's ``section_title`` would render
+    as ``"Untitled"`` downstream.  See ``_BLANK_SECTION_VALUES``."""
+    if title is None:
+        return True
+    stripped = title.strip()
+    if not stripped:
+        return True
+    return stripped == "Untitled"
+
+
 def create_document_version(document_id: str, storage_root: str) -> str:
     """
     Insert a document_version row and return its id.
@@ -237,13 +255,43 @@ def run_structure(
 
     # executor.__exit__ above blocks until every future is done before we proceed.
 
-    # Step 3c: collect results in original page order, then write
+    # Step 3c: collect results in original page order, then write.
     # All futures are already resolved — .result() returns immediately.
-    # Writing in original order ensures page_number sequence is preserved in DB.
+    # Writing in original order ensures page_number sequence is preserved
+    # in DB AND lets Phase 3A's carry-forward fix-up see the previous
+    # page's title before processing the current one.
+    last_known_section: str | None = None
+    carried_forward_count = 0
     for i, page_data in enumerate(pages):
         structured = futures_by_index[i].result()
-        structured_dict = structured.to_dict()
         page_number = page_data["page_number"]
+
+        # Phase 3A — carry-forward fallback.  Claude vision occasionally
+        # returns ``section_title=null`` (or "" or "Untitled") on a
+        # continuation page, which lands as ``section_heading="Untitled"``
+        # on every chunk emitted from that page.  Bug-trace evidence:
+        # page 23's chunks rendered as ``Page 23 · Untitled`` in the
+        # template-fallback bullets.  This step inherits the most-recent
+        # known title from a previous page in the same run, matching
+        # how human readers parse continuation pages.
+        #
+        # Skip the fix-up on parse_failed pages — overriding a failed
+        # page's null with a real title would mask the failure in the
+        # DB and confuse downstream debugging.
+        if (
+            not structured.parse_failed
+            and last_known_section
+            and _section_title_is_blank(structured.section_title)
+        ):
+            structured.section_title = last_known_section
+            carried_forward_count += 1
+        elif (
+            not structured.parse_failed
+            and not _section_title_is_blank(structured.section_title)
+        ):
+            last_known_section = structured.section_title
+
+        structured_dict = structured.to_dict()
 
         if structured.parse_failed:
             parse_failed += 1
@@ -259,6 +307,16 @@ def run_structure(
 
         # Persist to DB pages table
         _upsert_page_row(version_id, structured_dict, page_data)
+    if carried_forward_count:
+        # Surface the count in the operator log so re-ingestion runs
+        # can be compared (a falling carried-forward count means the
+        # vision model is returning section titles more reliably).
+        import logging
+        logging.getLogger(__name__).info(
+            "structure_phase: carried section_title forward to %d page(s) "
+            "out of %d for document %s",
+            carried_forward_count, total, document_id,
+        )
 
     _progress(92, "Finalising…")
 

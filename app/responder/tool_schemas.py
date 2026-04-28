@@ -43,8 +43,16 @@ _RESPONDER_TOOL: dict = {
             "artifact_type": {
                 "type": "string",
                 "enum": ["text", "flowchart", "diagram_structural", "diagram_spatial",
-                         "calculator", "configurator", "card", "table"],
-                "description": "Which output shape your answer uses. Default to 'text'.",
+                         "calculator", "configurator", "card", "table", "stepper"],
+                "description": (
+                    "Which output shape your answer uses. The skill-specific "
+                    "system prompt selects the correct shape — follow it. "
+                    "'stepper' for setup / operating procedures with 3+ ordered "
+                    "steps; 'card' / 'table' / 'calculator' / 'configurator' "
+                    "for structured numeric or selectable data; 'flowchart' / "
+                    "'diagram_*' for visualisations; 'text' only when none of "
+                    "the structured shapes fit (rare)."
+                ),
             },
             "artifact_payload": {
                 "type": ["object", "null"],
@@ -52,7 +60,11 @@ _RESPONDER_TOOL: dict = {
                     "Null for plain text answers. For flowchart / diagram_* : "
                     "{content: '<mermaid or svg source>'}. "
                     "For calculator / configurator / card / table : the typed dict "
-                    "documented in docs/api.md §6.6."
+                    "documented in docs/api.md §6.6. "
+                    "For stepper: {title: str, steps: list[{n: int, text: str, "
+                    "page: int, section: str}]} — one entry per ordered step, "
+                    "verbatim from the manual, with the page number that "
+                    "documents this exact step."
                 ),
             },
             "confidence_band": {
@@ -68,6 +80,74 @@ _RESPONDER_TOOL: dict = {
         "required": ["answer_text", "citations", "artifact_type", "confidence_band"],
     },
 }
+
+# Setup-specific variant.  Locks ``artifact_type`` to ``["stepper"]`` and
+# makes ``artifact_payload`` required so Claude can't default back to
+# emitting numbered markdown in ``answer_text``.  Mirrors the
+# ``_DIAGRAM_RESPONDER_TOOL`` pattern that enforces SVG for diagram intent.
+#
+# Background: with the general ``_RESPONDER_TOOL`` schema, only ~40% of
+# setup-intent turns actually emitted a stepper artifact in
+# behavioural testing — Claude's training-distribution prior for "how
+# do I do X" is markdown numbered lists, and the skill-prompt
+# directive "MUST emit stepper" was insufficient to override it.
+# Schema-level lockdown removes the escape.
+_STEPPER_RESPONDER_TOOL: dict = {
+    "name": "submit_response",
+    "description": (
+        "Submit the procedural response. Call this exactly once after reading "
+        "the evidence. You MUST produce a stepper artifact (artifact_type='stepper' "
+        "with a typed payload) — never plain text. The frontend renders prev/next "
+        "navigation, mark-done tickbox, and an inline page-image preview per step. "
+        "Grounding rules: every step's `text` is verbatim from the evidence; "
+        "every `page` is the page where THAT step appears."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "answer_text": {
+                "type": "string",
+                "description": (
+                    "ONE sentence introducing the procedure. The actual steps "
+                    "live in artifact_payload.steps[] — do not duplicate them "
+                    "in answer_text."
+                ),
+            },
+            "citations": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "page":    {"type": "integer"},
+                        "section": {"type": "string"},
+                    },
+                    "required": ["page", "section"],
+                },
+            },
+            "artifact_type": {
+                "type": "string",
+                "enum": ["stepper"],
+                "description": "Always 'stepper' for this tool.",
+            },
+            "artifact_payload": {
+                "type": "object",
+                "description": (
+                    "Required. Shape: {title: str, steps: list[{n:int, text:str, "
+                    "page:int, section:str}]}. `text` is verbatim from the manual; "
+                    "`page` is the page where that step appears (different steps "
+                    "may sit on different pages); `n` is the displayed step "
+                    "number (1-indexed, or the manual's printed number)."
+                ),
+            },
+            "confidence_band": {
+                "type": "string",
+                "enum": ["high", "medium", "low"],
+            },
+        },
+        "required": ["answer_text", "citations", "artifact_type", "artifact_payload", "confidence_band"],
+    },
+}
+
 
 # Diagram-specific variant: artifact_type is locked to diagram_spatial and
 # artifact_payload is required, so Claude cannot fall back to plain text.

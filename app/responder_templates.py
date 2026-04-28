@@ -53,9 +53,14 @@ def _question_unavailable(
     bullets = _format_top_hits(hits, n=2)
     citations = _citations_from_hits(hits[:2])
 
+    # Phase 4A — drop the "language model returned an unexpected response"
+    # phrasing.  This template is deterministic Python; calling out the
+    # LLM as the failure mode is misleading (the user is currently
+    # *reading* the template, not the LLM's response).  Lead with what
+    # the system can offer — the retrieval bullets — so the user has
+    # actionable signal instead of an apology.
     body_parts = [
-        "I couldn't fully process this question right now — the language "
-        "model returned an unexpected response."
+        "I couldn't fully process this question right now."
     ]
     if bullets:
         body_parts.append("")
@@ -65,7 +70,7 @@ def _question_unavailable(
         body_parts.append("")
         body_parts.append(bullets)
     body_parts.append("")
-    body_parts.append("Please try rephrasing, or click Retry.")
+    body_parts.append("Try rephrasing, or click Retry.")
 
     return {
         "answer_text":      "\n".join(body_parts),
@@ -86,9 +91,11 @@ def _safety_unavailable(
     bullets = _format_top_hits(hits, n=2)
     citations = _citations_from_hits(hits[:2])
 
+    # Phase 4A — same "no LLM blame" rewrite as the question template.
+    # Safety-domain copy keeps the "consult the manual + support phone"
+    # nudge regardless of why the synthesis path didn't fire.
     body_parts = [
-        "I couldn't fully process this safety-related question right now — "
-        "the language model returned an unexpected response.",
+        "I couldn't fully process this safety-related question right now.",
         "",
         "**Please consult the manual directly** before proceeding with any "
         "task that has safety implications.  When in doubt, contact "
@@ -100,7 +107,7 @@ def _safety_unavailable(
         body_parts.append("")
         body_parts.append(bullets)
     body_parts.append("")
-    body_parts.append("Please retry once the model is responsive.")
+    body_parts.append("Try rephrasing the question, or click Retry.")
 
     return {
         "answer_text":      "\n".join(body_parts),
