@@ -69,7 +69,6 @@ def test_no_escapes_present_returns_same_string():
     assert _decode_escapes(src) == src
 
 
-# ── Schema-leak strip ─────────────────────────────────────────────────────
 # Live symptom: Claude treats its own tool_use output as JSON it must
 # author + escape, accidentally stringifying the rest of the schema
 # inside ``answer_text``.  These tests pin the strip behaviour.
@@ -130,8 +129,6 @@ def test_strip_empty_string_safe():
     assert cleaned == ""
     assert was_truncated is False
 
-
-# ── Section normalisation ─────────────────────────────────────────────────
 
 from app.responder import _normalise_section
 

@@ -78,3 +78,21 @@ class TurnResult:
     # ``"template"`` when the deterministic template served the user.
     # Persisted as ``agent_source`` for ops dashboards.
     layer_used: str = "primary"
+    # Phase E — per-turn cost telemetry.  Aggregated across every Claude
+    # call the turn made (intent + main + retries + memory-loop iterations
+    # + suggestions).  ``cost_metrics`` matches the JSONB column on
+    # ``session_queries`` and is what ops dashboards read.
+    cost_metrics: dict = field(default_factory=dict)
+    # Phase H — coverage signal from ``assess_coverage``.  Phase J reads
+    # ``coverage.confidence_cap`` to honestly downgrade Claude's claimed
+    # confidence on weak retrieval.  Typed as ``object`` to avoid a
+    # circular import with the coverage module.
+    coverage: object | None = None
+    # Phase I — grounding verifier result.  Same untyped pattern.  None
+    # when GROUNDING_VERIFIER_ENABLED=False or on the template path.
+    grounding: object | None = None
+    # Phase J — confidence calibration breakdown for telemetry.  Persisted
+    # to ``session_queries.confidence_metrics`` JSONB; lets ops dashboards
+    # explain why a turn was downgraded ("coverage" vs "grounding" vs
+    # "model").
+    confidence_metrics: dict = field(default_factory=dict)

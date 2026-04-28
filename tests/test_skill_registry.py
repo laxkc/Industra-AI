@@ -42,16 +42,12 @@ def _reset_skills_cache():
     skills._all_skills.cache_clear()
 
 
-# ── Real repo ──────────────────────────────────────────────────────────────
-
 def test_real_repository_passes_registry_check():
     """The as-shipped repository must pass this check.  If it
     doesn't, someone deleted a skill without updating the map."""
     missing = verify_skill_registry()
     assert missing == [], f"real skill registry has missing files: {missing}"
 
-
-# ── Dispatch-table miss ────────────────────────────────────────────────────
 
 def test_missing_dispatch_skill_is_flagged():
     """Simulate ``_INTENT_TO_SKILL`` pointing at a file that
@@ -82,8 +78,6 @@ def test_assert_raises_skillregistry_error_listing_missing():
     assert "missing_b.md" in msg
 
 
-# ── Meta-skill miss (file deleted, restored after) ────────────────────────
-
 def test_missing_meta_skill_is_flagged(tmp_path, monkeypatch):
     """Redirect the skills directory to a tmp path that is
     missing one of the meta skills, then check."""
@@ -103,8 +97,6 @@ def test_missing_meta_skill_is_flagged(tmp_path, monkeypatch):
     for meta in REQUIRED_META_SKILLS:
         assert meta in missing
 
-
-# ── Drift guard: meta list stays aligned with what responder uses ─────────
 
 def test_meta_skills_match_responder_calls():
     """A grep-style drift guard: every skill filename passed to
@@ -134,8 +126,6 @@ def test_meta_skills_match_responder_calls():
     )
 
 
-# ── Expected meta roster ──────────────────────────────────────────────────
-
 def test_required_meta_skills_roster_is_stable():
     """Pin the meta roster so a quiet removal fires a visible test
     failure and the plan owner has to confirm the change."""
@@ -146,8 +136,6 @@ def test_required_meta_skills_roster_is_stable():
         "plan_diagram.md",   # R-10 — flag-gated but always required on disk
     }
 
-
-# ── Cache-clear semantics ─────────────────────────────────────────────────
 
 def test_verify_clears_cache_so_filesystem_changes_are_seen(tmp_path, monkeypatch):
     """``verify_skill_registry`` calls ``cache_clear`` before
@@ -168,8 +156,6 @@ def test_verify_clears_cache_so_filesystem_changes_are_seen(tmp_path, monkeypatc
     missing = verify_skill_registry(fake_map)
     assert missing == []
 
-
-# ── Phase B — artifact skills must carry the degrade-to-text clause ──
 
 def test_artifact_skills_have_degrade_to_text_clause():
     """Every artifact skill prompt must tell Claude how to fall back to

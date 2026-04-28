@@ -10,8 +10,6 @@ import pytest
 from app.ingestion import page_schema as ps
 
 
-# ── Enums ────────────────────────────────────────────────────────────────────
-
 def test_page_types_covers_expected_set():
     expected = {"cover", "toc", "safety", "specs", "procedural",
                 "tips", "maintenance", "parts", "warranty", "other"}
@@ -25,8 +23,6 @@ def test_severities_lowercase_only():
 def test_table_types_include_troubleshooting():
     assert "troubleshooting" in ps.TABLE_TYPES
 
-
-# ── parse_table_rows ─────────────────────────────────────────────────────────
 
 def test_parse_table_rows_skips_empty_problem():
     data = {"table_rows": [
@@ -66,8 +62,6 @@ def test_parse_table_rows_empty_input():
     assert ps.parse_table_rows({}, 1) == []
     assert ps.parse_table_rows({"table_rows": []}, 1) == []
 
-
-# ── parse_tables ─────────────────────────────────────────────────────────────
 
 def test_parse_tables_normalises_unknown_type_to_other():
     data = {"tables": [{"table_type": "weird", "headers": [], "rows": []}]}
@@ -118,8 +112,6 @@ def test_parse_tables_uses_default_table_id_pattern():
     assert tables[1].table_id == "tbl_22_2"
 
 
-# ── parse_warnings ───────────────────────────────────────────────────────────
-
 def test_parse_warnings_accepts_string_form():
     data = {"warnings": ["WARNING: something bad"]}
     warns = ps.parse_warnings(data)
@@ -156,8 +148,6 @@ def test_parse_warnings_skips_invalid_types():
     warns = ps.parse_warnings(data)
     assert len(warns) == 1
 
-
-# ── validate_and_fill / failed_page ──────────────────────────────────────────
 
 def test_validate_and_fill_fills_all_fields_with_defaults():
     sp = ps.validate_and_fill({}, 1, model="m")

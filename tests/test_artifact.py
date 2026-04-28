@@ -19,8 +19,6 @@ from app.schemas.response import OutputType
 from app.artifact import normalise_artifact
 
 
-# ── String-shape variants (flowchart / diagram / text) ──────────────────────
-
 def test_flowchart_string_passthrough():
     out = normalise_artifact(OutputType.FLOWCHART, "flowchart TD; A-->B")
     assert out == "flowchart TD; A-->B"
@@ -53,7 +51,6 @@ def test_flowchart_dict_with_source_key_unwraps_to_string():
     assert out == "flowchart TD; A-->B"
 
 
-# ── R-6 — expanded wrapper keys ─────────────────────────────────────────────
 # Claude Haiku sometimes emits ``{"svg": "<svg>…</svg>"}`` or
 # ``{"xml": "<svg>…</svg>"}`` for the diagram_spatial variant instead
 # of the instructed ``content`` key.  Before R-6 these shapes fell to
@@ -152,8 +149,6 @@ def test_text_string_passthrough():
     assert normalise_artifact(OutputType.TEXT, "## Hello") == "## Hello"
 
 
-# ── Dict-shape variants (calculator / configurator / card) ──────────────────
-
 def test_configurator_dict_passthrough():
     payload = {"process": "MIG", "welding_current_amps": [120, 200]}
     assert normalise_artifact(OutputType.CONFIGURATOR, payload) is payload
@@ -175,7 +170,6 @@ def test_calculator_none_returns_empty_dict():
     assert normalise_artifact(OutputType.CALCULATOR, None) == {}
 
 
-# ── Calculator interactive shape ─────────────────────────────────────────────
 # See docs/api.md §9.2.  Normaliser enforces:
 #   - inputs[] + output + table[] shape
 #   - row citations mandatory per row
@@ -342,8 +336,6 @@ def test_none_output_type_returns_none():
     assert normalise_artifact("", None) is None
 
 
-# ── Log-line contract (paired with [prox:error] stdout tag) ────────────────
-
 def test_mismatch_emits_structured_prox_error_line(capsys):
     normalise_artifact(OutputType.FLOWCHART, {"unknown_key": "nope"})
     captured = capsys.readouterr()
@@ -358,8 +350,6 @@ def test_mismatch_emits_structured_prox_error_line(capsys):
         "source":      "artifact_normalise",
     }
 
-
-# ── diagram_spatial multi-root coalescing ──────────────────────────────────
 
 def test_diagram_spatial_multiple_svgs_coalesced(capsys):
     """Two concatenated <svg> roots are wrapped in a single container SVG."""
@@ -409,8 +399,6 @@ def test_no_log_on_happy_path(capsys):
     captured = capsys.readouterr()
     assert "[prox:error]" not in captured.out
 
-
-# ── Phase U — table variant ─────────────────────────────────────────────────
 
 def test_table_dict_passthrough_with_aligned_rows():
     payload = {

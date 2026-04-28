@@ -18,8 +18,6 @@ import pytest
 from app import claude as claude_mod, config as _cfg
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -28,12 +26,23 @@ class _ScriptedClient:
     def tool_call(self, system, user, tool, **kw):
         self.calls.append({
             "tool": tool.get("name"),
-            "user": user,
+            "user": _flatten_user(user),
             "max_tokens": kw.get("max_tokens"),
         })
         if self._responses:
             return self._responses.pop(0)
         return None
+
+
+def _flatten_user(user) -> str:
+    """Phase-A content-block shape collapsed back to string for tests
+    that do ``"X" in user`` assertions."""
+    if isinstance(user, str):
+        return user
+    return "\n\n".join(
+        b.get("text", "") for b in user
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
 
 
 @pytest.fixture
@@ -106,8 +115,6 @@ def _suggestions(result) -> list[dict]:
     return [e for e in result.events if e.get("type") == "suggestions"]
 
 
-# ── Diagram payload builders ────────────────────────────────────────────────
-
 # Bare-ampersand + bare-less-than — both Claude tics — in text nodes.
 # Strict XML rejects; Tier 1 + Tier 3 together repair.
 _MALFORMED_SVG = (
@@ -143,8 +150,6 @@ def _diagram_response(svg: str) -> dict:
     }
 
 
-# ── Case 1 — malformed input gets silently repaired ────────────────────────
-
 def test_malformed_svg_is_repaired_no_retry(scripted_client, monkeypatch):
     """Claude emits SVG with bare ``&`` + ``<`` in text.  Normaliser
     repairs Tier 1 + Tier 3, no retry fires, artifact emitted clean."""
@@ -172,8 +177,6 @@ def test_malformed_svg_is_repaired_no_retry(scripted_client, monkeypatch):
     responder_calls = [c for c in client.calls if c["tool"] == "submit_response"]
     assert len(responder_calls) == 1
 
-
-# ── Case 2 — unrecoverable, but retry-with-hint succeeds ───────────────────
 
 def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
     scripted_client, monkeypatch,
@@ -206,8 +209,6 @@ def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
     assert "XML validation" in user_msg
 
 
-# ── Case 3 — retry-with-hint still fails → structured error ───────────────
-
 def test_repeated_malformation_degrades_to_template(
     scripted_client, monkeypatch,
 ):
@@ -228,8 +229,6 @@ def test_repeated_malformation_degrades_to_template(
     # No artifact event — the silent downgrade is still blocked.
     assert _artifacts(result) == []
 
-
-# ── Flag-off regression ────────────────────────────────────────────────────
 
 def test_flag_off_preserves_legacy_behaviour(scripted_client, monkeypatch):
     """With ``SVG_NORMALISER_ENABLED=0`` the normaliser is skipped

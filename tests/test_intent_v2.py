@@ -32,8 +32,6 @@ from app.responder import (
 )
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -59,8 +57,6 @@ def scripted_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── Tie-break unit tests (pure logic, no Claude call) ─────────────────────
 
 def test_tiebreak_keeps_confident_primary():
     """Confidence ≥ threshold (0.6) → primary wins untouched."""
@@ -97,8 +93,6 @@ def test_tiebreak_skips_when_diagram_not_in_top_three():
     assert chosen == "setup"
     assert tiebroken is False
 
-
-# ── _detect_intent_v2 — Claude-backed path ────────────────────────────────
 
 def test_v2_returns_decision_from_ranked_list(scripted_client):
     scripted_client([{
@@ -210,8 +204,6 @@ def test_v2_falls_back_on_malformed_dict(scripted_client):
     assert decision.ranking == []
 
 
-# ── _detect_intent dispatch (flag-gated routing) ──────────────────────────
-
 def test_flag_off_uses_legacy_v1_path(scripted_client, monkeypatch):
     """Legacy tool schema has ``intent`` (singular).  With the flag
     off, _detect_intent returns the same string as before."""
@@ -254,8 +246,6 @@ def test_flag_on_tiebreak_surfaces_in_string_result(scripted_client, monkeypatch
     intent = _detect_intent("show setup and explain wiring")
     assert intent == "diagram"
 
-
-# ── History injection ─────────────────────────────────────────────────────
 
 def test_v2_still_uses_prior_turn_context(scripted_client):
     """The history injection that made v1 work on follow-ups

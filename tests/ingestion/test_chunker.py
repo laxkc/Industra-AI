@@ -26,8 +26,6 @@ from app.ingestion.chunker import (
 )
 
 
-# ── Fixtures ─────────────────────────────────────────────────────────────────
-
 def _page(**overrides) -> dict:
     """Build a minimal page_data dict with structured key."""
     base = {
@@ -53,8 +51,6 @@ def _page(**overrides) -> dict:
     return base
 
 
-# ── Constants / enum ─────────────────────────────────────────────────────────
-
 def test_all_chunk_types_enum_matches_constants():
     assert CHUNK_TEXT in ALL_CHUNK_TYPES
     assert CHUNK_STEPS in ALL_CHUNK_TYPES
@@ -65,8 +61,6 @@ def test_all_chunk_types_enum_matches_constants():
     assert CHUNK_WARNING in ALL_CHUNK_TYPES
     assert len(ALL_CHUNK_TYPES) == 7
 
-
-# ── Text ────────────────────────────────────────────────────────────────────
 
 def test_text_below_min_is_skipped():
     page = _page(raw_text="Short.")
@@ -91,8 +85,6 @@ def test_text_over_max_splits_with_overlap():
     assert len(text_chunks) >= 2
 
 
-# ── Steps ───────────────────────────────────────────────────────────────────
-
 def test_steps_joined_into_single_chunk():
     steps = ["1. Open panel", "2. Connect ground clamp", "3. Set polarity"]
     page = _page(structured={"steps": steps})
@@ -107,8 +99,6 @@ def test_empty_steps_produces_no_chunk():
     page = _page(structured={"steps": []})
     assert not any(c.chunk_type == CHUNK_STEPS for c in chunks_for_page(page))
 
-
-# ── Figures ─────────────────────────────────────────────────────────────────
 
 def test_figure_chunk_includes_description_and_labels():
     figure = {
@@ -130,8 +120,6 @@ def test_figure_without_description_skipped():
     page = _page(structured={"figures": [figure]})
     assert not any(c.chunk_type == CHUNK_FIGURE for c in chunks_for_page(page))
 
-
-# ── Troubleshooting rows (new chunk type) ────────────────────────────────────
 
 def test_troubleshooting_row_produces_row_level_chunk():
     row = {
@@ -173,8 +161,6 @@ def test_multiple_troubleshooting_rows_each_become_a_chunk():
     assert len(tr_chunks) == 3
 
 
-# ── Specs / settings tables (new chunk type) ─────────────────────────────────
-
 def test_specs_table_produces_one_chunk_with_headers_and_rows():
     table = {
         "table_id": "tbl_23_1",
@@ -214,8 +200,6 @@ def test_troubleshooting_table_in_tables_list_is_skipped():
     assert not any(c.chunk_type == CHUNK_TABLE_SPEC for c in chunks_for_page(page))
 
 
-# ── Warnings (new chunk type) ────────────────────────────────────────────────
-
 def test_warning_string_form_produces_verbatim_chunk():
     warning = (
         "WARNING: Electric shock hazard. Disconnect input power before servicing "
@@ -245,8 +229,6 @@ def test_short_warning_skipped():
     page = _page(structured={"warnings": ["TOO SHORT"]})
     assert not any(c.chunk_type == CHUNK_WARNING for c in chunks_for_page(page))
 
-
-# ── Back-compat: legacy table chunk ──────────────────────────────────────────
 
 def test_legacy_table_emitted_when_no_structured_tables():
     # Old-style page: has_table + table_description set, no tables[] key
@@ -281,8 +263,6 @@ def test_legacy_table_suppressed_when_new_tables_present():
     assert not any(c.chunk_type == CHUNK_TABLE for c in out)
     assert any(c.chunk_type == CHUNK_TABLE_SPEC for c in out)
 
-
-# ── Full-page integration ────────────────────────────────────────────────────
 
 def test_full_page_integration_produces_all_types_in_order():
     page = _page(
@@ -320,8 +300,6 @@ def test_full_page_integration_produces_all_types_in_order():
         CHUNK_WARNING,
     ]
 
-
-# ── Format helpers ───────────────────────────────────────────────────────────
 
 def test_format_troubleshooting_row_handles_partial_rows():
     row = {"problem": "P", "causes": [], "solutions": ["fix"]}

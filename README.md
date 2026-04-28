@@ -137,10 +137,14 @@ Plus two boot-time guards in the ingestion pipeline:
 ## Project layout
 
 ```
-app/                FastAPI backend, responder, normalisers, memory tool
+app/                FastAPI backend, normalisers, top-level systems
+  responder/        Per-turn engine — orchestrator + intent · evidence · contract · safety · …
+  artifact/         Output-shape normaliser — shape · normalise · calculator
+  claude/           Anthropic SDK boundary — client + memory tool
   ingestion/        5-phase PDF pipeline (parse → structure → reconstruct → chunk → embed)
   retrieval/        Hybrid search (Weaviate + Postgres + RRF)
   routers/          HTTP + SSE endpoints
+  schemas/          Pydantic request/response contracts
   skills/           Markdown skill prompts (one per intent)
   rate_limit.py     Shared 429 circuit breaker for Claude calls
 web/                Next.js 15 frontend, shadcn UI, conversation reducer

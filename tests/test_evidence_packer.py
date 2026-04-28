@@ -42,8 +42,6 @@ from app.responder import (
 from app.retrieval import RetrievalResult
 
 
-# ── Helpers ────────────────────────────────────────────────────────────────
-
 def _hit(chunk_id: str, page: int, text: str, score: float = 0.5) -> RetrievalResult:
     return RetrievalResult(
         chunk_id=chunk_id, chunk_type="text", page_number=page,
@@ -51,8 +49,6 @@ def _hit(chunk_id: str, page: int, text: str, score: float = 0.5) -> RetrievalRe
         image_path=None, semantic_rank=1, lexical_rank=1,
     )
 
-
-# ── Empty / base cases ─────────────────────────────────────────────────────
 
 def test_empty_hits_returns_empty_pack():
     pack = _render_evidence([])
@@ -77,8 +73,6 @@ def test_small_input_fits_everything():
     for i in range(6):
         assert f"Line {i} of evidence." in pack.block
 
-
-# ── Top-N guarantee ────────────────────────────────────────────────────────
 
 def test_top_n_hits_are_always_included():
     """Rigged input: top-N hits are small, trailing hits are huge.
@@ -136,8 +130,6 @@ def test_top_n_includes_high_rank_chunks_even_when_oversized():
     assert pack.total_count == _EVIDENCE_TOP_N + 3
 
 
-# ── Greedy pack of the tail ────────────────────────────────────────────────
-
 def test_tail_is_packed_greedy_by_score_not_arrival_order():
     """Retrieval may hand hits in any order.  The packer sorts by
     RRF desc so a late high-rank chunk beats an early low-rank one.
@@ -184,8 +176,6 @@ def test_stable_sort_preserves_retrieval_order_on_ties():
     assert idx_a < idx_b < idx_c
 
 
-# ── Observability fields on the pack ───────────────────────────────────────
-
 def test_dropped_pages_is_sorted_and_deduped():
     """Multiple chunks from the same page drop → page appears once."""
     top_n = [_hit(f"t{i}", i, "T", score=0.9 - 0.01*i) for i in range(_EVIDENCE_TOP_N)]
@@ -206,8 +196,6 @@ def test_included_count_equals_chunks_in_block():
     assert pack.included_count == 8
     assert pack.block.count("[page=") == 8
 
-
-# ── Integration with answer_turn ───────────────────────────────────────────
 
 def test_evidence_event_carries_packer_observability_fields(monkeypatch):
     """The new fields (included_count / total_count / dropped_pages)
@@ -243,8 +231,6 @@ def test_evidence_event_carries_packer_observability_fields(monkeypatch):
     finally:
         claude_mod.set_client(None)
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 def _chunk_ids_in(block: str) -> list[str]:
     """Extract the ``c<i>`` ids from the block's [page=…] prefixes.

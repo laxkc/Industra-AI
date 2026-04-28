@@ -23,8 +23,6 @@ _API_MD = _REPO_ROOT / "docs" / "api.md"
 _RESPONDER_PKG = _REPO_ROOT / "app" / "responder"
 
 
-# ── Pull every ``code=...`` from the responder ────────────────────────────
-
 def _responder_source() -> str:
     """Concatenate every Python source file in the responder package so the
     error-code scan covers all the modules the file split into."""
@@ -44,8 +42,6 @@ def _emitted_reasons() -> set[str]:
     (no dashes, no spaces)."""
     return set(re.findall(r'reason\s*=\s*"([a-z_]+)"', _responder_source()))
 
-
-# ── Pull every documented code from api.md §13.1 ──────────────────────────
 
 def _documented_codes() -> set[str]:
     """Extract the first-column values from the §13.1 table.
@@ -104,8 +100,6 @@ def _documented_reasons() -> set[str]:
     return reasons
 
 
-# ── Drift guards ──────────────────────────────────────────────────────────
-
 def test_every_responder_error_code_is_documented():
     """Every ``code="..."`` in responder.py appears in §13.1.
     Catches the "landed a new failure mode in Python, forgot the
@@ -155,7 +149,20 @@ def test_reasons_are_mostly_documented():
     """Softer check — every reason should SOMEWHERE appear in §13.1
     (possibly grouped with a sibling).  We allow a short allowlist
     of purely-telemetry reasons that don't need a row."""
-    telemetry_only = set()       # none today — add if needed
+    # Telemetry-only reasons — never reach the SSE error event, so they
+    # don't need a §13.1 entry.  These come from internal dataclass
+    # fields (BudgetReport.trim_reason, EvidenceCoverage.reason etc.)
+    # that the regex picks up because it scans the whole package.
+    telemetry_only = {
+        # Phase D — BudgetReport.trim_reason values (logged, not user-facing)
+        "history",
+        "evidence",
+        # Phase H — EvidenceCoverage.reason markers (telemetry only)
+        "no_hits",
+        # Phase I — GroundingResult.reason markers (telemetry only)
+        "all_checks_pass",
+        "empty_answer",
+    }
     emitted = _emitted_reasons() - telemetry_only
     documented = _documented_reasons()
     missing = emitted - documented
@@ -164,8 +171,6 @@ def test_reasons_are_mostly_documented():
         "Either add them to the table, or add to telemetry_only in this test."
     )
 
-
-# ── Shape checks ──────────────────────────────────────────────────────────
 
 def test_emitted_codes_are_snake_case():
     """Catches accidental camelCase / kebab-case drift."""

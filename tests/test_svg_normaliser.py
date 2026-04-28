@@ -24,8 +24,6 @@ def _well_formed(body: str = "") -> str:
     )
 
 
-# ── Tier 1 — preprocessing ─────────────────────────────────────────────────
-
 class TestBareAmpersand:
     """Claude's most common tic — bare ``&`` in ``<text>`` content."""
 
@@ -99,8 +97,6 @@ class TestStripProse:
         assert cleaned
 
 
-# ── Tier 2 — strict XML parse (happy path) ─────────────────────────────────
-
 class TestValidSvgPassthrough:
     def test_well_formed_svg_produces_no_repair_tags(self):
         cleaned, tags = normalise_svg(_well_formed())
@@ -111,8 +107,6 @@ class TestValidSvgPassthrough:
         assert "unrecoverable" not in tags
         assert cleaned
 
-
-# ── Tier 3 — HTML-lenient fallback ─────────────────────────────────────────
 
 class TestBareLessThanInText:
     """Bare ``<`` inside ``<text>`` breaks strict XML; HTML fallback
@@ -172,8 +166,6 @@ class TestAttributeCasePreservedThroughFallback:
         assert "markerWidth" in cleaned
 
 
-# ── Tier 4 — structural gate ───────────────────────────────────────────────
-
 class TestStructuralGate:
     def test_missing_viewbox_is_unrecoverable(self):
         src = (
@@ -219,8 +211,6 @@ class TestStructuralGate:
         assert any("no_text_label" in t for t in tags)
 
 
-# ── Tier 5 — allow-list scrub ─────────────────────────────────────────────
-
 class TestSecurityScrub:
     def test_script_tag_stripped(self):
         src = _well_formed("<script>alert(1)</script>")
@@ -257,8 +247,6 @@ class TestSecurityScrub:
         assert any("stripped_external_ref" in t for t in tags)
 
 
-# ── Unrecoverable inputs ──────────────────────────────────────────────────
-
 class TestUnrecoverable:
     def test_empty_string(self):
         cleaned, tags = normalise_svg("")
@@ -277,8 +265,6 @@ class TestUnrecoverable:
         cleaned, tags = normalise_svg(src)
         assert cleaned == ""
 
-
-# ── Round-trip invariant ──────────────────────────────────────────────────
 
 class TestRoundTrip:
     def test_normalised_output_reparses_strict(self):

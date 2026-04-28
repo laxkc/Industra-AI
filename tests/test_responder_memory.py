@@ -20,8 +20,6 @@ from app import claude as claude_mod, config as _cfg
 from app.claude.memory_tool import SessionMemoryTool
 
 
-# ── Recording fake client ──────────────────────────────────────────────────
-
 class _RecordingClient:
     """Fake client that returns scripted responses + records which path
     (single-shot vs memory-loop) the responder hit."""
@@ -98,8 +96,6 @@ def _call(question: str = "What is the duty cycle?", session_id: str = "s-mem"):
         question=question, session_id=session_id, document_id="d1", history=[],
     )
 
-
-# ── Wiring proofs ──────────────────────────────────────────────────────────
 
 def test_flag_off_routes_through_single_shot_call(
     recording_client, monkeypatch, tmp_path,

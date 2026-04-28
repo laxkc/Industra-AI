@@ -20,7 +20,6 @@ from app.claude.memory_tool import (
 )
 
 
-# ── Fake command objects ───────────────────────────────────────────────────
 # The SDK's Pydantic models accept extra args; using simple dataclasses
 # here keeps the tests free of SDK-internal types.
 
@@ -66,8 +65,6 @@ def tool(tmp_path: Path) -> SessionMemoryTool:
     return SessionMemoryTool("session-1", tmp_path)
 
 
-# ── view ───────────────────────────────────────────────────────────────────
-
 class TestView:
     def test_returns_not_exist_for_missing_root(self, tool):
         assert "does not exist" in tool.view(_ViewCmd("/memories"))
@@ -99,8 +96,6 @@ class TestView:
         assert "     1\ta" not in out
 
 
-# ── create ─────────────────────────────────────────────────────────────────
-
 class TestCreate:
     def test_creates_new_file(self, tool):
         out = tool.create(_CreateCmd("/memories/new.md", "hi"))
@@ -124,8 +119,6 @@ class TestCreate:
         out = tool.create(_CreateCmd("/memories/last.md", chunk))
         assert "memory budget" in out
 
-
-# ── str_replace ────────────────────────────────────────────────────────────
 
 class TestStrReplace:
     def test_unique_replacement_succeeds(self, tool):
@@ -151,8 +144,6 @@ class TestStrReplace:
         assert "1" in out and "3" in out
 
 
-# ── insert ────────────────────────────────────────────────────────────────
-
 class TestInsert:
     def test_inserts_after_line(self, tool):
         tool.create(_CreateCmd("/memories/t.md", "a\nb\nc"))
@@ -169,8 +160,6 @@ class TestInsert:
         assert "Invalid `insert_line`" in out
 
 
-# ── delete ────────────────────────────────────────────────────────────────
-
 class TestDelete:
     def test_deletes_file(self, tool):
         tool.create(_CreateCmd("/memories/d.md", "x"))
@@ -182,8 +171,6 @@ class TestDelete:
         out = tool.delete(_DeleteCmd("/memories/ghost.md"))
         assert "does not exist" in out
 
-
-# ── rename ────────────────────────────────────────────────────────────────
 
 class TestRename:
     def test_renames_file(self, tool):
@@ -198,8 +185,6 @@ class TestRename:
         out = tool.rename(_RenameCmd("/memories/a.md", "/memories/b.md"))
         assert "already exists" in out
 
-
-# ── Path safety (per docs §Security) ──────────────────────────────────────
 
 class TestPathSafety:
     def test_path_must_start_with_memories(self, tool):
@@ -223,8 +208,6 @@ class TestPathSafety:
         assert "does not exist" in out
 
 
-# ── Write-disabled mode ───────────────────────────────────────────────────
-
 class TestWritesDisabled:
     def test_create_blocked_when_writes_off(self, tmp_path):
         tool = SessionMemoryTool("x", tmp_path, writes_enabled=False)
@@ -239,8 +222,6 @@ class TestWritesDisabled:
         # but it's NOT the writes-disabled error.
         assert "writes are disabled" not in out
 
-
-# ── cleanup_session_memory ────────────────────────────────────────────────
 
 class TestCallDispatcher:
     """``BetaAbstractMemoryTool.call(dict)`` is the entry point the

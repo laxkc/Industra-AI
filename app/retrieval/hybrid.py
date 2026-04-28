@@ -141,8 +141,7 @@ _CHUNK_TYPE_MULT: dict[str, float] = {
     # Structured / procedural chunks — full weight.
     "steps":                 1.0,
     "table":                 1.0,
-    "table_specs":           1.0,
-    "table_settings":        1.0,
+    "table_spec":            1.0,
     "table_troubleshooting": 1.0,
     "warning":               1.0,
     "figure":                1.0,

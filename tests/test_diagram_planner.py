@@ -32,7 +32,16 @@ from app.responder import (
 )
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
+def _flatten_user(user) -> str:
+    """Phase-A content-block shape collapsed back to a string so existing
+    ``"X" in user`` assertions continue to work."""
+    if isinstance(user, str):
+        return user
+    return "\n\n".join(
+        b.get("text", "") for b in user
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
+
 
 class _CapturingClient:
     def __init__(self, responses: list[Any]) -> None:
@@ -42,7 +51,7 @@ class _CapturingClient:
     def tool_call(self, system, user, tool, **kw):
         self.calls.append({
             "tool": tool.get("name"),
-            "user": user,
+            "user": _flatten_user(user),
             "max_tokens": kw.get("max_tokens"),
         })
         if self._responses:
@@ -63,8 +72,6 @@ def capturing_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── _plan_diagram unit tests ──────────────────────────────────────────────
 
 def test_plan_diagram_happy_path(capturing_client):
     capturing_client([{
@@ -156,8 +163,6 @@ def test_plan_diagram_coerces_non_string_items(capturing_client):
     assert plan["components"] == ["Welder", "42", "Torch"]
 
 
-# ── _render_diagram_plan ──────────────────────────────────────────────────
-
 def test_render_plan_contains_every_field():
     plan = {
         "views":      ["front_panel", "rear_panel"],
@@ -188,8 +193,6 @@ def test_render_plan_is_deterministic():
     }
     assert _render_diagram_plan(plan) == _render_diagram_plan(plan)
 
-
-# ── Responder integration ─────────────────────────────────────────────────
 
 def _mock_pipeline(monkeypatch):
     from app import retrieval as _r
@@ -349,8 +352,6 @@ def test_flag_on_planner_fails_gracefully(capturing_client, monkeypatch):
     render_calls = [c for c in client.calls if c["tool"] == "submit_response"]
     assert "PLAN:" not in render_calls[0]["user"]
 
-
-# ── R-9 interaction ──────────────────────────────────────────────────────
 
 def test_plan_diagram_md_is_in_required_meta_skills():
     """R-10 adds the file to the R-9 meta roster so a missing

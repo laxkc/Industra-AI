@@ -19,6 +19,29 @@ from .flowchart import _detect_flowchart_mode, _mermaid_retry_hint
 logger = logging.getLogger(__name__)
 
 
+def _cache_kwargs() -> dict:
+    """Per-call cache markers — normaliser-hint retries reuse the same
+    system + tool, so cache hits are guaranteed within the 5-min window."""
+    return {
+        "cache_system": _cfg.PROMPT_CACHE_ENABLED,
+        "cache_tool":   _cfg.PROMPT_CACHE_ENABLED,
+    }
+
+
+def _user_as_text(user_message: str | list[dict]) -> str:
+    """Collapse a multi-block user message back into a single string so
+    the hint can be appended.  Hint retries are infrequent and benefit
+    from system+tool caching but not from EVIDENCE caching (the user
+    bytes differ from the primary call), so a string round-trip is fine."""
+    if isinstance(user_message, str):
+        return user_message
+    return "\n\n".join(
+        block.get("text", "")
+        for block in user_message
+        if isinstance(block, dict) and block.get("type") == "text"
+    )
+
+
 def _run_svg_normaliser(
     *,
     intent:          str,
@@ -61,7 +84,7 @@ def _run_svg_normaliser(
         "XML-escape hint", tags,
     )
     hint_user = (
-        user_message
+        _user_as_text(user_message)
         + "\n\nIMPORTANT: the previous SVG failed XML validation "
         "(reason: malformed markup).  Use ``&amp;`` instead of "
         "``&`` in text content, close every tag explicitly "
@@ -75,6 +98,7 @@ def _run_svg_normaliser(
         tool=responder_tool,
         max_tokens=retry_tokens,
         temperature=0.0,
+        **_cache_kwargs(),
     )
     if not isinstance(retry, dict):
         return tool_input, True
@@ -134,7 +158,7 @@ def _run_mermaid_normaliser(
         "mermaid_normaliser could not parse flowchart (mode=%s, tags=%s) — "
         "retrying with tag-aware hint", mode, tags,
     )
-    hint_user = user_message + _mermaid_retry_hint(tags)
+    hint_user = _user_as_text(user_message) + _mermaid_retry_hint(tags)
     retry_tokens = min(max(skill_token_cap * 2, 4000), 8000)
     retry = claude.call_tool_use(
         system=system_prompt,
@@ -142,6 +166,7 @@ def _run_mermaid_normaliser(
         tool=responder_tool,
         max_tokens=retry_tokens,
         temperature=0.0,
+        **_cache_kwargs(),
     )
     if not isinstance(retry, dict):
         return tool_input, True

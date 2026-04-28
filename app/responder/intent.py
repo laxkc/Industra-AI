@@ -50,10 +50,10 @@ _VALID_INTENTS = frozenset(_INTENT_TO_SKILL) | {"unclear"}
 # are not checked here.
 _ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES: dict[str, frozenset[str]] = {
     "configurator": frozenset({
-        "table", "table_specs", "table_settings",
+        "table", "table_spec",
     }),
     "calculator": frozenset({
-        "table", "table_specs", "table_settings",
+        "table", "table_spec",
     }),
     "flowchart": frozenset({
         "steps", "table_troubleshooting",

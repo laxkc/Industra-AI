@@ -23,8 +23,6 @@ import pytest
 from app import claude as claude_mod
 
 
-# ── Fake Claude client ─────────────────────────────────────────────────────
-
 class _ScriptedClient:
     """Returns the next response from a scripted sequence.
 
@@ -63,8 +61,6 @@ def scripted_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 def _mock_retrieval(monkeypatch):
     """Short-circuit retrieve() so the test doesn't need Weaviate."""
@@ -148,8 +144,6 @@ def _call_answer_turn(question: str = "Duty cycle at 200 A?"):
     )
 
 
-# ── Happy path (no retry) ──────────────────────────────────────────────────
-
 def test_primary_call_succeeds_first_try(scripted_client, monkeypatch):
     """Non-diagram intent: one intent call + one responder call = 2 total.
     No retry fires when the first response is usable."""
@@ -172,8 +166,6 @@ def test_primary_call_succeeds_first_try(scripted_client, monkeypatch):
     assert primary[0]["tool"] == "classify_intent"
     assert primary[1]["tool"] == "submit_response"
 
-
-# ── R-4: primary retry on None ─────────────────────────────────────────────
 
 def test_primary_retry_fires_on_none(scripted_client, monkeypatch):
     """First responder call returns None (e.g. API 5xx) → exactly one
@@ -265,8 +257,6 @@ def test_primary_retry_not_fired_when_first_usable(scripted_client, monkeypatch)
     assert len(primary) == 2
 
 
-# ── Composition with diagram widen-retry ───────────────────────────────────
-
 def test_diagram_widen_fires_after_primary_retry(scripted_client, monkeypatch):
     """Diagram intent, primary call returns None, retry succeeds but
     drops artifact_payload → widen-retry kicks in.  Total: 1 intent +
@@ -329,8 +319,6 @@ def test_diagram_widen_alone_still_works(scripted_client, monkeypatch):
     # 1 intent + 1 primary + 1 widen = 3 primary calls.
     assert len(primary) == 3
 
-
-# ── Retry budget cap ───────────────────────────────────────────────────────
 
 def test_retry_budget_caps_at_policy_limit(scripted_client, monkeypatch):
     """Defensive: a pathological client that always returns None must

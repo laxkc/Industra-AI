@@ -15,8 +15,6 @@ from datetime import datetime, timezone
 import pytest
 
 
-# ── In-memory DB stub ───────────────────────────────────────────────────────
-
 @dataclass
 class _FakeTable:
     rows: list[dict] = field(default_factory=list)
@@ -146,8 +144,6 @@ def fake_db(monkeypatch):
         if hasattr(_app, "failure_reports"):
             delattr(_app, "failure_reports")
 
-
-# ── Tests ───────────────────────────────────────────────────────────────────
 
 def test_create_persists_row(fake_db):
     from app import failure_reports as svc

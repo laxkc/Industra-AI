@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import logging
 
-from app import config as _cfg, skills
+from app import claude, config as _cfg, skills
+from app.config import ANTHROPIC_MODEL
 from app.schemas.response import Response
 
 # Import the parent package so ``retrieve`` and ``_document_is_ready`` resolve
@@ -24,12 +25,16 @@ from app.schemas.response import Response
 # are bound on the package by ``__init__.py``).
 from app import responder as _pkg
 
+from .budget import enforce_budget
 from .call_pipeline import _call_responder_with_retries
 from .clarify import _clarify
 from .contract import _apply_strict_artifact_contract
+from .cost import cache_hit_rate, estimate_cost_usd
+from .coverage import assess_coverage
 from .diagram_planner import _plan_diagram
 from .evidence import _render_evidence
 from .events import _ev
+from .grounding import verify_grounding
 from .guards import TurnResult, _no_evidence_response
 from .intent import (
     _INTENT_TO_OUTPUT_TYPE,
@@ -145,6 +150,86 @@ def _emit_answer_event(result: TurnResult, parsed, intent: str) -> None:
         result.events.append(_ev("token", **payload))
 
 
+# Confidence band ordering (high > medium > low) used by Phase J's min-band
+# combine.  Keep low-rank-first so larger numbers = stronger confidence.
+_CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+_RANK_TO_BAND   = {0: "low", 1: "medium", 2: "high"}
+
+
+def _normalise_band(band: str) -> str:
+    """Coerce odd model output (capitalised, trimmed, etc.) to one of
+    {low, medium, high}.  Defaults to ``medium`` for unknown values so
+    a typo doesn't accidentally cap to low or escalate to high."""
+    b = (band or "").strip().lower()
+    if b not in _CONFIDENCE_RANK:
+        return "medium"
+    return b
+
+
+def _compute_final_confidence(
+    *,
+    claimed:   str,
+    coverage,
+    grounding,
+) -> tuple[str, str]:
+    """Combine the three confidence signals deterministically.
+
+    final = MIN(claimed, coverage_cap, grounding_cap).  Returns
+    ``(final_band, downgrade_reason)`` where ``downgrade_reason`` names
+    the signal that forced the cap (or ``"model"`` when claimed was
+    already the lowest).  When calibration is OFF, returns the claimed
+    band unchanged with reason=``"calibration_off"``."""
+    if not _cfg.CONFIDENCE_CALIBRATION_ENABLED:
+        return _normalise_band(claimed), "calibration_off"
+
+    claimed_band = _normalise_band(claimed)
+    coverage_cap = _normalise_band(getattr(coverage, "confidence_cap", "high"))
+
+    # Grounding only caps when the verifier was enforced; otherwise treat
+    # as no-op (high cap).  Lets shadow mode compute + log without
+    # affecting user-visible confidence.
+    if grounding is not None and _cfg.GROUNDING_VERIFIER_ENFORCE:
+        grounding_cap = _normalise_band(getattr(grounding, "confidence_cap", "high"))
+    else:
+        grounding_cap = "high"
+
+    bands = {
+        "model":     claimed_band,
+        "coverage":  coverage_cap,
+        "grounding": grounding_cap,
+    }
+    # Pick the source with the lowest rank.  Tie-break on dict order
+    # (model > coverage > grounding) — model wins when it ALREADY claimed
+    # the minimum, which is the honest case.
+    winner = min(bands.items(), key=lambda kv: _CONFIDENCE_RANK[kv[1]])
+    return winner[1], winner[0]
+
+
+def _build_confidence_metrics(
+    *,
+    claimed:          str,
+    coverage,
+    grounding,
+    downgrade_reason: str,
+) -> dict:
+    """Shape persisted to ``session_queries.confidence_metrics`` JSONB.
+    Flat enough for SQL filtering; carries every input + the chosen
+    final + which signal won."""
+    return {
+        "claimed":            _normalise_band(claimed),
+        "coverage_cap":       _normalise_band(
+            getattr(coverage, "confidence_cap", "high")
+        ),
+        "grounding_cap":      _normalise_band(
+            getattr(grounding, "confidence_cap", "high")
+        ) if grounding is not None else "high",
+        "final":              _normalise_band(claimed),
+        "downgrade_reason":   downgrade_reason,
+        "calibration_active": bool(_cfg.CONFIDENCE_CALIBRATION_ENABLED),
+        "grounding_enforced": bool(_cfg.GROUNDING_VERIFIER_ENFORCE),
+    }
+
+
 def _emit_suggestions_event(
     result:    TurnResult,
     question:  str,
@@ -179,14 +264,59 @@ def answer_turn(
     history: list[dict[str, str]] | None = None,
     top_k: int = 10,
 ) -> TurnResult:
-    """Run one turn end-to-end.
+    """Run one turn end-to-end with per-turn cost telemetry.
 
-    Emits every event into ``result.events`` in order. The caller (router)
-    streams ``result.events`` as SSE frames then persists ``result``.
+    Wraps :func:`_run_turn` in a context-var usage sink so every Claude
+    call inside the turn (intent detection + clarify + diagram planner +
+    main responder + retries + memory-loop iterations + suggestions +
+    normaliser-hint retries) lands in a single aggregated counter.  After
+    the turn finishes, the totals + cost estimate are written to
+    ``result.cost_metrics`` and persisted to ``session_queries`` by the
+    router."""
+    usage_total: dict[str, int] = {
+        "input_tokens": 0, "output_tokens": 0,
+        "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+    }
+    call_count = [0]
 
-    History items are ``{"question": str, "answer": str}`` from
-    ``session_queries`` — most recent last. Capped at 4 by the caller.
-    """
+    def _sink(counters: dict[str, int]) -> None:
+        for k, v in counters.items():
+            usage_total[k] = usage_total.get(k, 0) + int(v)
+        call_count[0] += 1
+
+    with claude.turn_usage_sink(_sink):
+        result = _run_turn(
+            question,
+            session_id=session_id,
+            document_id=document_id,
+            history=history,
+            top_k=top_k,
+        )
+
+    result.cost_metrics = {
+        **usage_total,
+        "claude_call_count": call_count[0],
+        "cache_hit_rate":    cache_hit_rate(usage_total),
+        "cost_estimate_usd": estimate_cost_usd(usage_total, ANTHROPIC_MODEL),
+        "model":             ANTHROPIC_MODEL,
+    }
+    return result
+
+
+def _run_turn(
+    question: str,
+    *,
+    session_id: str | None,
+    document_id: str | None,
+    history: list[dict[str, str]] | None = None,
+    top_k: int = 10,
+) -> TurnResult:
+    """Actual orchestrator body — kept separate from :func:`answer_turn`
+    so the public entry point stays focused on the cost-telemetry wrap.
+
+    Emits every event into ``result.events`` in order.  History items are
+    ``{"question": str, "answer": str}`` from ``session_queries`` — most
+    recent last.  Capped at 4 by the caller."""
     intent = _detect_intent(question, history)
     skill_filename = _INTENT_TO_SKILL.get(intent, "generate_answer.md")
 
@@ -238,6 +368,13 @@ def answer_turn(
     result.evidence = hits
     pack = _render_evidence(hits)
     result.was_truncated = pack.truncated
+
+    # Phase H — coverage assessment.  Heuristic, no Claude call.  Always
+    # computed (so telemetry observes the distribution); only acted on
+    # when COVERAGE_GATE_ENABLED is true (Phase J reads ``confidence_cap``).
+    coverage = assess_coverage(hits, intent)
+    result.coverage = coverage
+
     result.events.append(_ev(
         "evidence",
         chunks=len(hits),
@@ -249,6 +386,7 @@ def answer_turn(
         included_count=pack.included_count,
         total_count=pack.total_count,
         dropped_pages=pack.dropped_pages,
+        coverage=coverage.as_event_payload(),
     ))
 
     # Phase C — evidence-aware intent reroute.  Avoids a guaranteed R-5
@@ -275,13 +413,27 @@ def answer_turn(
     if _cfg.DIAGRAM_PLANNER_ENABLED and intent == "diagram":
         diagram_plan = _plan_diagram(question, pack.block)
 
+    # Phase D — pre-call token budget enforcement.  Trim history and
+    # then evidence (lowest-score chunks) until total estimated input
+    # tokens fit under PER_TURN_INPUT_TOKEN_CAP.  No-op when the turn is
+    # already comfortably within the cap (the common case).
+    responder_tool = _DIAGRAM_RESPONDER_TOOL if intent == "diagram" else _RESPONDER_TOOL
+    budget = enforce_budget(
+        system_prompt=system_prompt,
+        tool_schema=responder_tool,
+        evidence_block=pack.block,
+        history=history,
+        question=question,
+    )
+    effective_history = budget.history_after_trim
+    effective_evidence_block = budget.evidence_after_trim
+
     user_message = _build_user_message(
-        question, history, pack.block, intent, diagram_plan,
+        question, effective_history, effective_evidence_block, intent, diagram_plan,
     )
 
     # Per-call memory tool — instantiated once and reused across primary +
     # retry paths so all attempts see the same memory state.
-    responder_tool = _DIAGRAM_RESPONDER_TOOL if intent == "diagram" else _RESPONDER_TOOL
     memory_tool = None
     system_prompt_for_memory = system_prompt
     if _cfg.MEMORY_TOOL_ENABLED and _cfg.SESSION_MEMORY_READ_ENABLED:
@@ -353,6 +505,39 @@ def answer_turn(
         document_id=document_id,
     )
     parsed.safety_notes = _apply_safety_overlay(intent, hits, parsed.safety_notes)
+
+    # Phase I — grounding verifier.  Heuristic checks; result lives on
+    # result.grounding for Phase J + telemetry.  Skipped on the
+    # template-fallback path (the template is grounded by construction
+    # so verification adds noise without signal).
+    grounding = None
+    if _cfg.GROUNDING_VERIFIER_ENABLED and layer_used != "template":
+        grounding = verify_grounding(
+            answer_text=parsed.answer_text,
+            citations=parsed.citations,
+            included_chunks=pack.included_chunks,
+        )
+        result.grounding = grounding
+
+    # Phase J — confidence calibration: final = min(claimed, coverage_cap,
+    # grounding_cap).  Emitted via the answer event.
+    final_confidence, downgrade_reason = _compute_final_confidence(
+        claimed=parsed.confidence_band,
+        coverage=result.coverage,
+        grounding=grounding,
+    )
+    if final_confidence != parsed.confidence_band:
+        logger.info(
+            "confidence_calibrated: claimed=%s → final=%s (downgrade_reason=%s)",
+            parsed.confidence_band, final_confidence, downgrade_reason,
+        )
+        parsed.confidence_band = final_confidence
+    result.confidence_metrics = _build_confidence_metrics(
+        claimed=parsed.confidence_band,   # final value (after cap)
+        coverage=result.coverage,
+        grounding=grounding,
+        downgrade_reason=downgrade_reason,
+    )
 
     result.response = Response(
         answer_text=parsed.answer_text,

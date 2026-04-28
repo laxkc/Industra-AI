@@ -106,6 +106,24 @@ _ALTER_STATEMENTS: tuple[str, ...] = (
     # Structured error / fallback-source code for ops dashboards.
     "ALTER TABLE session_queries ADD COLUMN IF NOT EXISTS error_code TEXT DEFAULT NULL;",
 
+    # Phase E — per-turn cost telemetry.  Aggregated token counts +
+    # cache hit rate + USD estimate across every Claude call in the turn
+    # (intent + clarify + planner + main + retries + memory-loop + suggest).
+    "ALTER TABLE session_queries ADD COLUMN IF NOT EXISTS cost_metrics JSONB DEFAULT NULL;",
+
+    # Phase H — coverage-gate snapshot (strength, top_score, lexical_signal,
+    # has_required_chunk_types, reason).
+    "ALTER TABLE session_queries ADD COLUMN IF NOT EXISTS coverage_metrics JSONB DEFAULT NULL;",
+
+    # Phase I — grounding-verifier snapshot (counts of uncited / invalid
+    # / unanchored claims + the reason string).  Persisted even when the
+    # verifier runs in shadow mode so we can A/B before promoting.
+    "ALTER TABLE session_queries ADD COLUMN IF NOT EXISTS grounding_metrics JSONB DEFAULT NULL;",
+
+    # Phase J — confidence calibration breakdown (claimed / coverage_cap /
+    # grounding_cap / final / downgrade_reason).
+    "ALTER TABLE session_queries ADD COLUMN IF NOT EXISTS confidence_metrics JSONB DEFAULT NULL;",
+
     # failure_reports index
     "CREATE INDEX IF NOT EXISTS idx_failure_reports_status_created ON failure_reports (status, created_at DESC);",
 )

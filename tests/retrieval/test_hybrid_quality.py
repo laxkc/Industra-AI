@@ -17,7 +17,7 @@ from app.retrieval.hybrid import _chunk_quality_multiplier
 
 
 def test_structured_chunks_full_weight():
-    for t in ("steps", "table", "table_specs", "table_settings", "warning", "figure"):
+    for t in ("steps", "table", "table_spec", "table_troubleshooting", "warning", "figure"):
         assert _chunk_quality_multiplier(chunk_type=t, text="any content") == 1.0
 
 

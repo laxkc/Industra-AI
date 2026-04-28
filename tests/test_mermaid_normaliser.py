@@ -14,8 +14,6 @@ def _flowchart(body: str) -> str:
     return f"flowchart TD\n{body}"
 
 
-# ── Tier 1 — preprocessing ─────────────────────────────────────────────────
-
 class TestPreprocess:
     def test_strips_markdown_fences(self):
         src = "```mermaid\nflowchart TD\n  a-->b\n  a[\"A\"]\n  b[\"B\"]\n```"
@@ -36,8 +34,6 @@ class TestPreprocess:
         assert "stripped_bom" in tags
 
 
-# ── Tier 2 — header ────────────────────────────────────────────────────────
-
 class TestHeader:
     def test_unknown_declaration_is_unrecoverable(self):
         src = "flowwchart TD\n  a-->b"     # typo
@@ -57,8 +53,6 @@ class TestHeader:
         assert cleaned.startswith("flowchart TD")
         assert "injected_header" not in tags
 
-
-# ── Tier 3 — label sanitisation (the apostrophe bug) ──────────────────────
 
 class TestLabelSanitisation:
     def test_apostrophe_in_node_label_is_escaped(self):
@@ -100,8 +94,6 @@ class TestLabelSanitisation:
         assert "escaped_label_quote" not in tags
 
 
-# ── Tier 4 — structural gate ──────────────────────────────────────────────
-
 class TestStructuralGate:
     def test_flowchart_with_no_edges_is_rejected(self):
         src = _flowchart('  a["A"]\n  b["B"]')   # nodes only, no arrows
@@ -115,8 +107,6 @@ class TestStructuralGate:
         assert cleaned == ""
         assert any("duplicate_id" in t for t in tags)
 
-
-# ── Tier 5 — security ─────────────────────────────────────────────────────
 
 class TestSecurity:
     def test_strips_javascript_click_directive(self):
@@ -148,8 +138,6 @@ class TestSecurity:
         assert "stripped_directive:init" in tags
 
 
-# ── Empty / unrecoverable ─────────────────────────────────────────────────
-
 class TestUnrecoverable:
     def test_empty_string(self):
         cleaned, tags = normalise_mermaid("")
@@ -162,7 +150,6 @@ class TestUnrecoverable:
         assert "empty_source" in tags
 
 
-# ── Tier 4 extensions — node-count cap, forbidden shapes, dangling refs ───
 # These three checks were added in the bloat-fix refactor (the response to
 # the 47-node troubleshooting flowchart that broke the live UI).
 
@@ -239,8 +226,6 @@ class TestDanglingReference:
         assert cleaned
         assert not any("dangling_reference" in t for t in tags)
 
-
-# ── Tier 6 — auto-repair (sink prune + leaf dedup) ────────────────────────
 
 class TestSinkPrune:
     def test_six_edges_into_one_terminal_node_pruned(self):

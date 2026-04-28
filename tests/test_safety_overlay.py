@@ -22,8 +22,6 @@ from app.responder import _overlay_safety
 from app.retrieval import RetrievalResult
 
 
-# ── Unit tests for the extractor ───────────────────────────────────────────
-
 def _hit(page: int, section: str, text: str, score: float = 0.5) -> RetrievalResult:
     return RetrievalResult(
         chunk_id=f"c{page}", chunk_type="text", page_number=page,
@@ -105,8 +103,6 @@ def test_overlay_skips_very_short_lines():
     h = _hit(3, "Safety", "OK")
     assert _overlay_safety([h]) == []
 
-
-# ── Integration with answer_turn ───────────────────────────────────────────
 
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
@@ -288,8 +284,6 @@ def test_overlay_dedupes_against_claude_notes(scripted_client, monkeypatch):
     ppe = [n for n in notes if "PPE before operating the welder" in n]
     assert len(ppe) == 1
 
-
-# ── Flag gating ───────────────────────────────────────────────────────────
 
 def test_overlay_off_preserves_preR7_behaviour(
     scripted_client, monkeypatch,

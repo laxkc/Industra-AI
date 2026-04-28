@@ -24,8 +24,6 @@ import pytest
 from app import claude as claude_mod
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -54,8 +52,6 @@ def scripted_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 def _mock_history(monkeypatch):
     import app.responder as _resp
@@ -95,8 +91,6 @@ def _errors(result) -> list[dict]:
     return [e for e in result.events if e.get("type") == "error"]
 
 
-# ── Guard 1: missing document_id ──────────────────────────────────────────
-
 def test_missing_document_id_emits_no_document_error(scripted_client, monkeypatch):
     _mock_history(monkeypatch)
     # Still need intent classification to reach the doc guard.
@@ -114,8 +108,6 @@ def test_missing_document_id_emits_no_document_error(scripted_client, monkeypatc
     # Only the intent call ran — retrieval + responder never fire.
     assert len(_primary_calls(client)) == 1
 
-
-# ── Guard 2: document exists but not embedded ─────────────────────────────
 
 def test_unready_document_emits_retryable_error(scripted_client, monkeypatch):
     _mock_history(monkeypatch)
@@ -160,8 +152,6 @@ def test_ready_document_proceeds_past_guard(scripted_client, monkeypatch):
     assert not _errors(result)
 
 
-# ── Guard 3: zero retrieved hits ──────────────────────────────────────────
-
 def test_zero_hits_short_circuits_to_templated_answer(scripted_client, monkeypatch):
     _mock_history(monkeypatch)
     _set_document_ready(monkeypatch, True)
@@ -202,8 +192,6 @@ def test_zero_hits_still_emits_evidence_event(scripted_client, monkeypatch):
     assert ev[0]["payload"]["pages"] == []
 
 
-# ── Intent ordering invariant ────────────────────────────────────────────
-
 def test_unclear_intent_still_takes_priority_over_guards(
     scripted_client, monkeypatch,
 ):
@@ -222,8 +210,6 @@ def test_unclear_intent_still_takes_priority_over_guards(
     kinds = [e["type"] for e in result.events]
     assert "clarification" in kinds
 
-
-# ── Helper ────────────────────────────────────────────────────────────────
 
 def _build_hit():
     from app.retrieval import RetrievalResult

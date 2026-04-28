@@ -20,8 +20,6 @@ from app.main import app
 from app.routers import compute_from_table as _cft
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -83,8 +81,6 @@ def _body(**overrides) -> dict:
     return base
 
 
-# ── Happy path ──────────────────────────────────────────────────────────────
-
 def test_happy_path_returns_tool_result(client, scripted_client):
     scripted_client([{
         "value":      25,
@@ -116,8 +112,6 @@ def test_prompt_carries_inputs_and_citation(client, scripted_client):
     assert "CONTEXT PAGES: [18, 19]" in prompt
 
 
-# ── Error paths ────────────────────────────────────────────────────────────
-
 def test_malformed_tool_output_returns_502(client, scripted_client):
     # Missing required keys in the tool payload.
     scripted_client([{"value": 25}])
@@ -143,8 +137,6 @@ def test_claude_exception_surfaces_as_compute_failed(client, scripted_client):
     assert r.status_code == 502
     assert r.json()["error"]["code"] == "compute_failed"
 
-
-# ── Rate limit ─────────────────────────────────────────────────────────────
 
 def test_rate_limit_blocks_fourth_call_in_window(client, scripted_client):
     scripted_client([

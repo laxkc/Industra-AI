@@ -19,8 +19,6 @@ import pytest
 from app import claude as claude_mod, config as _cfg
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -29,12 +27,23 @@ class _ScriptedClient:
     def tool_call(self, system, user, tool, **kw):
         self.calls.append({
             "tool": tool.get("name"),
-            "user": user,
+            "user": _flatten_user(user),
             "max_tokens": kw.get("max_tokens"),
         })
         if self._responses:
             return self._responses.pop(0)
         return None
+
+
+def _flatten_user(user) -> str:
+    """Phase-A content-block shape collapsed back to string for tests
+    that do ``"X" in user`` assertions."""
+    if isinstance(user, str):
+        return user
+    return "\n\n".join(
+        b.get("text", "") for b in user
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
 
 
 @pytest.fixture
@@ -104,8 +113,6 @@ def _artifacts(result) -> list[dict]:
     return [e for e in result.events if e.get("type") == "artifact"]
 
 
-# ── Mermaid payload builders ────────────────────────────────────────────────
-
 # Bare apostrophe in a node label — today's actual failure mode.
 # Plain shape, so the apostrophe is the ONLY repair tag the normaliser
 # emits; rules out stadium-shape rejection masking the apostrophe fix.
@@ -138,8 +145,6 @@ def _flowchart_response(mermaid: str) -> dict:
     }
 
 
-# ── Case 1 — malformed input gets silently repaired ────────────────────────
-
 def test_malformed_mermaid_is_repaired_no_retry(scripted_client, monkeypatch):
     """Apostrophe-in-label drift → normaliser escapes it Tier-3, no
     retry fires, artifact emitted clean."""
@@ -164,8 +169,6 @@ def test_malformed_mermaid_is_repaired_no_retry(scripted_client, monkeypatch):
     responder_calls = [c for c in client.calls if c["tool"] == "submit_response"]
     assert len(responder_calls) == 1
 
-
-# ── Case 2 — unrecoverable then retry-with-hint succeeds ───────────────────
 
 def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
     scripted_client, monkeypatch,
@@ -199,8 +202,6 @@ def test_unrecoverable_triggers_retry_with_hint_then_succeeds(
     assert "rejected by the backend normaliser" in user_msg
 
 
-# ── Case 3 — both attempts fail → structured error ────────────────────────
-
 def test_repeated_malformation_degrades_to_template(
     scripted_client, monkeypatch,
 ):
@@ -222,8 +223,6 @@ def test_repeated_malformation_degrades_to_template(
     assert result.response.confidence_band == "low"
     assert _artifacts(result) == []
 
-
-# ── Flag-off regression ────────────────────────────────────────────────────
 
 def test_overview_mode_caps_at_10_nodes(scripted_client, monkeypatch):
     """Broad question (``all symptoms``) → overview mode → cap=10.

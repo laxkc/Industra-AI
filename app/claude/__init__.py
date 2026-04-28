@@ -15,10 +15,12 @@ Re-exports below preserve the historical ``from app import claude`` and
 from __future__ import annotations
 
 from .client import (
+    UsageSink,
     _get_client,
     call_tool_use,
     call_tool_use_with_memory,
     set_client,
+    turn_usage_sink,
 )
 from .memory_tool import SessionMemoryTool, cleanup_session_memory
 
@@ -27,6 +29,8 @@ __all__ = [
     "call_tool_use",
     "call_tool_use_with_memory",
     "set_client",
+    "UsageSink",
+    "turn_usage_sink",
     "SessionMemoryTool",
     "cleanup_session_memory",
 ]

@@ -107,8 +107,11 @@ SSE at `GET /api/sessions/{sid}/documents/{did}/process-stream` emits
 
 ## Query pipeline (per user message)
 
-Triggered by `POST /api/sessions/{sid}/query_stream`. One function,
-five SSE events. Lives in `app/responder.py`.
+Triggered by `POST /api/sessions/{sid}/query_stream`. One orchestrator
+(`answer_turn`) plus 13 focused helper modules under `app/responder/`.
+The orchestrator lives in `app/responder/turn.py`; intent detection,
+evidence packing, normaliser runners, the strict R-5 contract guard,
+safety overlay, and the Claude call pipeline are each their own module.
 
 ```
 POST /api/sessions/{sid}/query_stream

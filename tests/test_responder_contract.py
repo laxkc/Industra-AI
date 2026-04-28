@@ -24,8 +24,6 @@ import pytest
 from app import claude as claude_mod
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _ScriptedClient:
     def __init__(self, responses: list[Any]) -> None:
         self._responses = list(responses)
@@ -51,8 +49,6 @@ def scripted_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── Helpers ────────────────────────────────────────────────────────────────
 
 def _mock_pipeline(monkeypatch):
     """Stub retrieval + history + doc-readiness so we can drive the
@@ -102,8 +98,6 @@ def _errors(result) -> list[dict]:
     return [e for e in result.events if e.get("type") == "error"]
 
 
-# ── Diagram: payload_missing ────────────────────────────────────────────────
-
 def test_diagram_intent_missing_payload_degrades_to_template(scripted_client, monkeypatch):
     """Claude classified the intent as diagram, then omitted
     artifact_payload entirely (the live Haiku truncation bug).
@@ -151,8 +145,6 @@ def test_diagram_intent_missing_payload_degrades_to_template(scripted_client, mo
     assert "done" in kinds
 
 
-# ── Diagram: artifact_type downgraded to text ──────────────────────────────
-
 def test_diagram_intent_artifact_type_text_degrades_to_template(
     scripted_client, monkeypatch,
 ):
@@ -186,8 +178,6 @@ def test_diagram_intent_artifact_type_text_degrades_to_template(
     assert result.response.confidence_band == "low"
 
 
-# ── Diagram: payload is an empty dict ──────────────────────────────────────
-
 def test_diagram_intent_empty_dict_degrades_to_template(scripted_client, monkeypatch):
     _mock_pipeline(monkeypatch)
     scripted_client([
@@ -214,8 +204,6 @@ def test_diagram_intent_empty_dict_degrades_to_template(scripted_client, monkeyp
     assert result.response is not None
     assert result.response.confidence_band == "low"
 
-
-# ── Diagram: wrapper with empty content ───────────────────────────────────
 
 def test_diagram_intent_wrapper_with_empty_content_degrades_to_template(
     scripted_client, monkeypatch,
@@ -248,10 +236,8 @@ def test_diagram_intent_wrapper_with_empty_content_degrades_to_template(
     assert result.response is not None
 
 
-# ── Phase A — soft-accept text for artifact intents ─────────────────────
-
 def _mock_pipeline_with_tables(monkeypatch):
-    """Variant of _mock_pipeline that includes a ``table_settings`` hit
+    """Variant of _mock_pipeline that includes a ``table_spec`` hit
     so Phase C keeps the configurator/calculator intent intact and the
     soft-accept test can exercise the R-5 path."""
     from app import retrieval as _r
@@ -260,7 +246,7 @@ def _mock_pipeline_with_tables(monkeypatch):
 
     hits = [
         RetrievalResult(
-            chunk_id="t1", chunk_type="table_settings", page_number=18,
+            chunk_id="t1", chunk_type="table_spec", page_number=18,
             section_heading="Basic Wire Welding",
             text="MIG settings: voltage/wire speed by amperage.",
             rrf_score=0.95, image_path=None,
@@ -389,8 +375,6 @@ def test_hard_refusal_text_accepted_for_artifact(
     assert "I cannot help" in result.response.answer_text
 
 
-# ── Diagram: happy path (artifact produced) ───────────────────────────────
-
 def test_diagram_intent_with_valid_svg_emits_artifact_not_error(
     scripted_client, monkeypatch,
 ):
@@ -413,8 +397,6 @@ def test_diagram_intent_with_valid_svg_emits_artifact_not_error(
     assert "artifact" in kinds
     assert "token" not in kinds
 
-
-# ── Text-class intents are unaffected ─────────────────────────────────────
 
 def test_question_intent_without_artifact_still_emits_token(
     scripted_client, monkeypatch,
@@ -461,8 +443,6 @@ def test_safety_intent_prose_answer_stays_on_token_path(
     kinds = [e["type"] for e in result.events]
     assert "token" in kinds
 
-
-# ── Helper coverage ───────────────────────────────────────────────────────
 
 def test_is_empty_content_catches_every_empty_shape():
     from app.responder import _is_empty_content

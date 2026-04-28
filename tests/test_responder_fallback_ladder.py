@@ -13,8 +13,6 @@ import pytest
 from app import claude as claude_mod, config as _cfg
 
 
-# ── Fake client that records which path was used ──────────────────────────
-
 class _LadderClient:
     """Test fake that lets us script (a) the with-memory path's tuple
     response, and (b) the without-memory path's single response.
@@ -135,8 +133,6 @@ def _call(question: str = "What's the duty cycle?"):
     )
 
 
-# ── Layer 1 success ────────────────────────────────────────────────────────
-
 def test_layer1_success_does_not_fall_back(install_client, memory_on, monkeypatch):
     _mock_pipeline(monkeypatch)
     client = install_client(
@@ -151,8 +147,6 @@ def test_layer1_success_does_not_fall_back(install_client, memory_on, monkeypatc
     assert client.with_memory_calls >= 1
     assert client.without_memory_calls == 0  # no Layer-2 call
 
-
-# ── Layer 2 fires when Layer 1 returns None ────────────────────────────────
 
 def test_layer1_fail_layer2_succeeds(install_client, memory_on, monkeypatch):
     """W-21: when memory loop exhausts (None + reason), Layer 2 fires
@@ -169,8 +163,6 @@ def test_layer1_fail_layer2_succeeds(install_client, memory_on, monkeypatch):
     assert result.layer_used == "no_memory"
     assert client.without_memory_calls >= 1
 
-
-# ── Layer 3 fires when Layer 1 + Layer 2 both fail ────────────────────────
 
 def test_layer1_and_layer2_fail_layer3_template_fires(
     install_client, memory_on, monkeypatch,
@@ -214,8 +206,6 @@ def test_layer3_template_includes_top_two_retrieval_bullets(
     assert "Duty Cycle" in text
 
 
-# ── Layer 3 for artifact intents — degrades to text honestly ──────────────
-
 def test_layer3_for_diagram_intent_degrades_to_text(
     install_client, memory_on, monkeypatch,
 ):
@@ -252,8 +242,6 @@ def test_layer3_for_diagram_intent_degrades_to_text(
     assert "Retry" in text or "retry" in text.lower()
 
 
-# ── Fix C — memory loop text-only-final is recovered, not discarded ──────
-
 def test_text_only_final_memory_loop_yields_layer1_answer(
     install_client, memory_on, monkeypatch,
 ):
@@ -287,8 +275,6 @@ def test_text_only_final_memory_loop_yields_layer1_answer(
     assert client.without_memory_calls == 0
 
 
-# ── Sanity: every test path produces a token event (never silence) ────────
-
 def test_no_scripted_failure_produces_silent_result(
     install_client, memory_on, monkeypatch,
 ):
@@ -306,8 +292,6 @@ def test_no_scripted_failure_produces_silent_result(
     # AT LEAST ONE renderable event landed on the wire.
     assert token_events or artifact_events
 
-
-# ── Phase C — evidence-aware intent reroute ───────────────────────────────
 
 from app.responder import _evidence_reroute_intent
 
@@ -332,7 +316,7 @@ def test_reroute_configurator_without_tables_to_question():
 
 def test_keep_configurator_when_table_present():
     """Configurator stays if any table-type chunk appears in top-10."""
-    hits = [_mk_hit("text"), _mk_hit("table_settings")]
+    hits = [_mk_hit("text"), _mk_hit("table_spec")]
     final, reason = _evidence_reroute_intent("configurator", hits)
     assert final == "configurator"
     assert reason is None
@@ -360,6 +344,30 @@ def test_keep_diagram_when_figure_present():
     hits = [_mk_hit("figure"), _mk_hit("text")]
     final, reason = _evidence_reroute_intent("diagram", hits)
     assert final == "diagram"
+
+
+def test_dispatch_map_chunk_types_match_chunker_emissions():
+    """Phase F drift guard: every chunk type referenced by the dispatch
+    map must actually be emitted by the chunker, otherwise the mapped
+    intent silently over-reroutes to ``question`` on every turn."""
+    from app.ingestion.chunker import ALL_CHUNK_TYPES
+    from app.responder.intent import _ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES
+
+    referenced: set[str] = set().union(*_ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES.values())
+    unknown = referenced - ALL_CHUNK_TYPES
+    assert not unknown, (
+        f"Dispatch map references unknown chunk types {sorted(unknown)!r}; "
+        f"chunker emits {sorted(ALL_CHUNK_TYPES)!r}"
+    )
+
+
+def test_keep_calculator_when_table_spec_present():
+    """Phase F regression: a table_spec chunk (singular — what the chunker
+    actually emits) must satisfy the calculator routing requirement."""
+    hits = [_mk_hit("text"), _mk_hit("table_spec")]
+    final, reason = _evidence_reroute_intent("calculator", hits)
+    assert final == "calculator"
+    assert reason is None
 
 
 def test_text_intents_never_rerouted():

@@ -100,6 +100,99 @@ SESSION_MEMORY_WRITE_ENABLED: bool = _env_bool("SESSION_MEMORY_WRITE_ENABLED", d
 # Storage location.  Per-session subdirectory is created on first write.
 MEMORIES_DIR = STORAGE_ROOT / "memories"
 
+# Anthropic prompt caching.  When ON, the responder marks system + tool
+# schema + the EVIDENCE block of the user message with cache_control:
+# ephemeral so retries + memory-loop iterations within a 5-minute window
+# read from cache instead of paying full input price each time.  Net
+# savings: 50-70% on multi-call turns.  Default ON; flip OFF to roll
+# back instantly if the SDK / billing shows unexpected behaviour.
+PROMPT_CACHE_ENABLED: bool = _env_bool("PROMPT_CACHE_ENABLED", default=True)
+
+# Phase C — relevance-aware evidence packer.  Default OFF for week-1
+# rollout: the V1 packer (top-4 always + greedy fill within 32K chars)
+# stays in charge until the V2 path is A/B-validated against the
+# template-fallback rate.  When ON, the packer drops chunks below
+# EVIDENCE_RELATIVE_THRESHOLD * top_score and caps the total at
+# EVIDENCE_MAX_CHUNKS to reduce noise + per-call cost.
+EVIDENCE_PACKER_V2: bool = _env_bool("EVIDENCE_PACKER_V2", default=False)
+EVIDENCE_RELATIVE_THRESHOLD: float = float(
+    os.environ.get("EVIDENCE_RELATIVE_THRESHOLD", "0.5")
+)
+EVIDENCE_MAX_CHUNKS: int = int(os.environ.get("EVIDENCE_MAX_CHUNKS", "6"))
+
+# Phase D — pre-call token budget enforcement.  Runs in call_pipeline
+# right before the primary Claude call.  Estimates total input tokens
+# (system + tool + evidence + history + question) using a cheap
+# len(text)//4 heuristic; trims history first then evidence (lowest-
+# score chunks dropped) until under the cap.  Defensive backstop —
+# a pathological turn (4 long-history turns + max-budget evidence +
+# memory loop) could otherwise push toward Claude's context limit.
+PER_TURN_INPUT_TOKEN_CAP: int = int(
+    os.environ.get("PER_TURN_INPUT_TOKEN_CAP", "10000")
+)
+# Floor: never trim evidence below this many tokens — better to fail
+# loud than ship an empty prompt.
+MIN_EVIDENCE_AFTER_TRIM: int = int(
+    os.environ.get("MIN_EVIDENCE_AFTER_TRIM", "2000")
+)
+
+# Phase G — smarter conversation-history packing.
+# Older turns keep only the question (the answer body is the bulky part —
+# 1-2K tokens of cited prose).  The most-recent N turns keep full Q+A so
+# follow-ups like "and what about 140 A?" still resolve.  Hard cap on
+# total turns included.  Per-answer character cap protects against
+# pathologically long historic answers.
+HISTORY_KEEP_RECENT_FULL: int = int(
+    os.environ.get("HISTORY_KEEP_RECENT_FULL", "1")
+)
+HISTORY_KEEP_QUESTIONS_ONLY: int = int(
+    os.environ.get("HISTORY_KEEP_QUESTIONS_ONLY", "4")
+)
+HISTORY_ANSWER_MAX_CHARS: int = int(
+    os.environ.get("HISTORY_ANSWER_MAX_CHARS", "2000")
+)
+
+# Phase H — coverage gate (heuristic, no LLM).  When ON, the responder
+# inspects retrieval quality before the Claude call and stamps a
+# strength label (strong / moderate / weak / absent) into the evidence
+# event.  Phase J reads this to cap final confidence.  Default ON
+# (the gate itself only emits + caps; no Claude calls added).
+COVERAGE_GATE_ENABLED: bool = _env_bool("COVERAGE_GATE_ENABLED", default=True)
+COVERAGE_STRONG_THRESHOLD: float = float(
+    os.environ.get("COVERAGE_STRONG_THRESHOLD", "0.030")
+)
+COVERAGE_MODERATE_THRESHOLD: float = float(
+    os.environ.get("COVERAGE_MODERATE_THRESHOLD", "0.020")
+)
+COVERAGE_WEAK_THRESHOLD: float = float(
+    os.environ.get("COVERAGE_WEAK_THRESHOLD", "0.010")
+)
+
+# Phase I — grounding verifier (heuristic, no LLM).  Three checks after
+# Claude returns: citation presence (numeric claims need [N] markers),
+# citation validity (every [N] resolves to a real evidence chunk), and
+# numeric anchor (every "200 A" / "25%" appears verbatim in evidence).
+# Default ON: result is computed + logged + persisted but only caps
+# final confidence when GROUNDING_VERIFIER_ENFORCE is also true.  Lets
+# us run shadow mode for a week before promoting.
+GROUNDING_VERIFIER_ENABLED: bool = _env_bool("GROUNDING_VERIFIER_ENABLED", default=True)
+GROUNDING_VERIFIER_ENFORCE: bool = _env_bool("GROUNDING_VERIFIER_ENFORCE", default=False)
+# Whether to trigger an artifact retry with a grounding hint when the
+# verifier flags multiple unanchored claims on an artifact intent.
+# Defaults OFF — adds 1 Claude call per failed-grounding artifact turn,
+# only worth it once telemetry shows the retries actually improve outcomes.
+GROUNDING_RETRY_ON_ARTIFACT_FAILURE: bool = _env_bool(
+    "GROUNDING_RETRY_ON_ARTIFACT_FAILURE", default=False,
+)
+
+# Phase J — confidence calibration.  When ON, the final confidence_band
+# emitted to the user is the MIN of (Claude's claim, coverage_cap from
+# Phase H, grounding_cap from Phase I).  When OFF, behaviour matches
+# pre-Phase-J (Claude's raw claim wins).  Default ON.
+CONFIDENCE_CALIBRATION_ENABLED: bool = _env_bool(
+    "CONFIDENCE_CALIBRATION_ENABLED", default=True,
+)
+
 
 def ensure_storage_dirs() -> None:
     """Create storage directories on startup if they do not exist."""

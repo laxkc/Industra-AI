@@ -29,8 +29,6 @@ from app.responder import (
 )
 
 
-# ── Fake client ────────────────────────────────────────────────────────────
-
 class _CapturingClient:
     """Returns a scripted response AND captures the user prompt so
     tests can assert on what the skill saw."""
@@ -63,8 +61,6 @@ def capturing_client():
     yield _install
     claude_mod.set_client(None)
 
-
-# ── SuggestionContext.render ──────────────────────────────────────────────
 
 def test_context_render_includes_all_required_fields():
     ctx = SuggestionContext(
@@ -115,8 +111,6 @@ def test_context_render_is_deterministic():
     assert ctx.render() == ctx.render()
 
 
-# ── _suggest_next with SuggestionContext ───────────────────────────────────
-
 def test_suggest_next_passes_rendered_context_to_claude(capturing_client):
     client = capturing_client([{
         "suggestions": [
@@ -166,8 +160,6 @@ def test_suggest_next_filters_empty_strings(capturing_client):
     assert out == ["First real suggestion"]
 
 
-# ── Backwards compat: raw string input ────────────────────────────────────
-
 def test_suggest_next_accepts_raw_answer_string(capturing_client):
     """Pre-R-8 callers still pass answer_text directly.  The new
     dispatcher routes string arguments to
@@ -186,8 +178,6 @@ def test_suggest_next_from_text_only_still_works(capturing_client):
     out = _suggest_next_from_text_only("answer text")
     assert out == ["a", "b", "c"]
 
-
-# ── Responder integration ─────────────────────────────────────────────────
 
 def _mock_pipeline(monkeypatch, hits):
     from app import retrieval as _r

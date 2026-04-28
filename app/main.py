@@ -8,8 +8,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import ALLOWED_ORIGINS, DOCUMENTS_DIR, ensure_storage_dirs
 from app.database import get_connection
+from app.ingestion.chunker import ALL_CHUNK_TYPES
 from app.middleware import APIKeyMiddleware, register_error_handlers
 from app.migrations import run_migrations
+from app.responder.intent import _ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES
 from app.skills import assert_skill_registry
 from app.routers import (
     compute_from_table,
@@ -61,6 +63,18 @@ async def lifespan(_app: FastAPI):
     # missing.  Aborts startup rather than exposing a responder that
     # silently falls back to the default skill.
     assert_skill_registry()
+    # Catch dispatch-map drift at boot: every chunk-type referenced by
+    # Phase C reroute must actually be emitted by the chunker, otherwise
+    # an artifact intent will silently over-reroute to ``question``.
+    referenced = set().union(*_ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES.values())
+    unknown = referenced - ALL_CHUNK_TYPES
+    if unknown:
+        raise RuntimeError(
+            f"_ARTIFACT_INTENT_REQUIRED_CHUNK_TYPES references chunk types "
+            f"not emitted by chunker.py: {sorted(unknown)!r}. "
+            f"Either rename to match chunker.ALL_CHUNK_TYPES or add the "
+            f"missing emitters."
+        )
     yield
 
 
