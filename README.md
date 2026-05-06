@@ -2,6 +2,8 @@
 
 Multimodal RAG agent for the [Vulcan OmniPro 220](https://www.harborfreight.com/omnipro-220-industrial-multiprocess-welder-with-120240v-input-57812.html) welder owner's manual. Ask any question; get a cited answer, a diagram, a calculator, or a decision tree — whichever the question deserves.
 
+![Industra AI demo](media/industria-ai.gif)
+
 ## What it does
 
 - **Citation-grounded answers** — every claim links to the manual page (e.g. *"duty cycle at 200 A on 240 V is 25% — page 18"*).
